@@ -53,8 +53,8 @@
 
 1. Скачайте проект:
    ```bash
-   git clone https://github.com/krmoff23/tasktracker.git
-   cd tasktracker
+   git clone https://github.com/krmoff23/TaskTrecker.git
+   cd TaskTrecker
    ```
 2. Запустите контейнеры:
    ```bash
@@ -80,19 +80,19 @@ docker compose down -v     # остановить и УДАЛИТЬ все да�
 1. Подключитесь к серверу и скачайте проект:
    ```bash
    ssh user@89.125.58.64
-   git clone https://github.com/krmoff23/tasktracker.git
-   cd tasktracker
+   git clone https://github.com/krmoff23/TaskTrecker.git
+   cd TaskTrecker
    ```
-2. Создайте `.env` с портом 8081 и паролем к базе:
+2. Создайте `.env` с портом 3002 и паролем к базе:
    ```bash
    cp .env.example .env
-   nano .env        # APP_PORT=8081, DB_PASSWORD=<надёжный пароль>
+   nano .env        # APP_PORT=3002, DB_PASSWORD=<надёжный пароль>
    ```
 3. Запустите:
    ```bash
    docker compose up -d --build
    ```
-4. Приложение будет доступно по адресу http://89.125.58.64:8081
+4. Приложение будет доступно по адресу http://89.125.58.64:3002
 
 Обновить приложение после изменений в репозитории:
 

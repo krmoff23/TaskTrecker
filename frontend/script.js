@@ -1,0 +1,307 @@
+const STATUSES = [
+  { value: 'new', label: 'Новая' },
+  { value: 'in_progress', label: 'В работе' },
+  { value: 'review', label: 'На проверке' },
+  { value: 'done', label: 'Готово' },
+];
+const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.value, s.label]));
+
+const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
+
+// ---------- API ----------
+async function request(path, options = {}) {
+  const res = await fetch(`/api${path}`, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Ошибка сервера (${res.status})`);
+  return data;
+}
+
+const api = {
+  list: () => request('/tasks'),
+  create: (task) => request('/tasks', { method: 'POST', body: JSON.stringify(task) }),
+  update: (id, fields) => request(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  remove: (id) => request(`/tasks/${id}`, { method: 'DELETE' }),
+};
+
+// ---------- Состояние ----------
+let tasks = [];
+let filter = 'all';
+let query = '';
+let editingId = null;
+
+// ---------- Элементы ----------
+const $ = (sel) => document.querySelector(sel);
+const listEl = $('#taskList');
+const emptyEl = $('#empty');
+const loadingEl = $('#loading');
+const statsEl = $('#stats');
+const filtersEl = $('#filters');
+const template = $('#taskTemplate');
+const dialog = $('#taskDialog');
+const form = $('#taskForm');
+const formError = $('#formError');
+const saveBtn = $('#saveBtn');
+const toastEl = $('#toast');
+
+function fillStatusOptions(select) {
+  for (const s of STATUSES) select.add(new Option(s.label, s.value));
+}
+fillStatusOptions(form.elements.status);
+
+// ---------- Отрисовка ----------
+function visibleTasks() {
+  const q = query.trim().toLowerCase();
+  return tasks.filter((t) => {
+    if (filter !== 'all' && t.status !== filter) return false;
+    if (!q) return true;
+    return t.title.toLowerCase().includes(q) || t.assignee.toLowerCase().includes(q);
+  });
+}
+
+function renderStats() {
+  const counts = Object.fromEntries(STATUSES.map((s) => [s.value, 0]));
+  let openSum = 0;
+  for (const t of tasks) {
+    counts[t.status] = (counts[t.status] || 0) + 1;
+    if (t.status !== 'done') openSum += t.price;
+  }
+
+  statsEl.replaceChildren(
+    ...STATUSES.map((s) => statCard(s.label, counts[s.value], s.value)),
+    statCard('Бюджет открытых задач', money.format(openSum), null, 'stat--sum'),
+  );
+
+  filtersEl.replaceChildren(
+    chip('all', 'Все', tasks.length),
+    ...STATUSES.map((s) => chip(s.value, s.label, counts[s.value])),
+  );
+}
+
+function statCard(label, value, status, extraClass) {
+  const el = document.createElement('div');
+  el.className = `stat ${extraClass || ''}`;
+  const labelEl = document.createElement('div');
+  labelEl.className = 'stat__label';
+  if (status) {
+    const dot = document.createElement('span');
+    dot.className = `dot dot--${status}`;
+    labelEl.append(dot);
+  }
+  labelEl.append(label);
+  const valueEl = document.createElement('div');
+  valueEl.className = 'stat__value';
+  valueEl.textContent = value;
+  el.append(labelEl, valueEl);
+  return el;
+}
+
+function chip(value, label, count) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'chip';
+  btn.setAttribute('role', 'tab');
+  btn.setAttribute('aria-selected', String(filter === value));
+  btn.dataset.filter = value;
+  const countEl = document.createElement('span');
+  countEl.className = 'chip__count';
+  countEl.textContent = count;
+  btn.append(label, ' ', countEl);
+  return btn;
+}
+
+function renderTask(task) {
+  const node = template.content.firstElementChild.cloneNode(true);
+  node.dataset.id = task.id;
+  node.dataset.status = task.status;
+  node.querySelector('.task__id').textContent = `#${task.id}`;
+  node.querySelector('.task__title').textContent = task.title;
+  node.querySelector('.task__desc').textContent = task.description;
+
+  const assignee = node.querySelector('.task__assignee');
+  assignee.textContent = task.assignee || 'Не назначен';
+  assignee.classList.toggle('is-empty', !task.assignee);
+  assignee.title = task.assignee;
+
+  node.querySelector('.task__price').textContent = money.format(task.price);
+
+  const select = node.querySelector('.status-select');
+  fillStatusOptions(select);
+  select.value = task.status;
+  select.dataset.status = task.status;
+  return node;
+}
+
+function render() {
+  renderStats();
+  const items = visibleTasks();
+  listEl.replaceChildren(...items.map(renderTask));
+  loadingEl.hidden = true;
+
+  emptyEl.hidden = items.length > 0;
+  if (!items.length) {
+    const hasAny = tasks.length > 0;
+    $('#emptyTitle').textContent = hasAny ? 'Ничего не нашлось' : 'Задач пока нет';
+    $('#emptyText').textContent = hasAny
+      ? 'Попробуйте изменить фильтр или поисковый запрос.'
+      : 'Создайте первую задачу — она сохранится в базе данных.';
+  }
+
+  // Подсказки исполнителей в форме — из уже существующих задач.
+  const names = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+  $('#assignees').replaceChildren(...names.map((n) => new Option(n)));
+}
+
+// ---------- Уведомления ----------
+let toastTimer;
+function toast(message, isError = false) {
+  toastEl.textContent = message;
+  toastEl.classList.toggle('is-error', isError);
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, isError ? 5000 : 2500);
+}
+
+// ---------- Форма ----------
+function openDialog(task) {
+  editingId = task ? task.id : null;
+  $('#dialogTitle').textContent = task ? `Задача #${task.id}` : 'Новая задача';
+  saveBtn.textContent = task ? 'Сохранить' : 'Создать';
+  form.reset();
+  form.elements.title.removeAttribute('aria-invalid');
+  formError.hidden = true;
+
+  form.elements.title.value = task?.title ?? '';
+  form.elements.description.value = task?.description ?? '';
+  form.elements.assignee.value = task?.assignee ?? '';
+  form.elements.price.value = task ? task.price : '';
+  form.elements.status.value = task?.status ?? 'new';
+
+  dialog.showModal();
+  form.elements.title.focus();
+}
+
+function closeDialog() {
+  dialog.close();
+  editingId = null;
+}
+
+function showFormError(message) {
+  formError.textContent = message;
+  formError.hidden = false;
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = form.elements.title.value.trim();
+  if (!title) {
+    form.elements.title.setAttribute('aria-invalid', 'true');
+    form.elements.title.focus();
+    return showFormError('Введите название задачи');
+  }
+  form.elements.title.removeAttribute('aria-invalid');
+
+  const priceRaw = form.elements.price.value.trim();
+  const price = priceRaw === '' ? 0 : Number(priceRaw.replace(',', '.'));
+  if (!Number.isFinite(price) || price < 0) return showFormError('Цена должна быть неотрицательным числом');
+
+  const payload = {
+    title,
+    description: form.elements.description.value,
+    assignee: form.elements.assignee.value,
+    price,
+    status: form.elements.status.value,
+  };
+
+  saveBtn.disabled = true;
+  try {
+    if (editingId) {
+      const updated = await api.update(editingId, payload);
+      tasks = tasks.map((t) => (t.id === updated.id ? updated : t));
+      toast('Задача обновлена');
+    } else {
+      const created = await api.create(payload);
+      tasks = [created, ...tasks];
+      toast('Задача создана');
+    }
+    closeDialog();
+    render();
+  } catch (err) {
+    showFormError(err.message);
+  } finally {
+    saveBtn.disabled = false;
+  }
+});
+
+$('#addBtn').addEventListener('click', () => openDialog(null));
+$('#closeDialog').addEventListener('click', closeDialog);
+$('#cancelBtn').addEventListener('click', closeDialog);
+dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); });
+
+// ---------- Действия в списке ----------
+listEl.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const id = Number(btn.closest('.task').dataset.id);
+  const task = tasks.find((t) => t.id === id);
+  if (!task) return;
+
+  if (btn.dataset.action === 'edit') return openDialog(task);
+
+  if (btn.dataset.action === 'delete') {
+    if (!confirm(`Удалить задачу «${task.title}»?`)) return;
+    try {
+      await api.remove(id);
+      tasks = tasks.filter((t) => t.id !== id);
+      render();
+      toast('Задача удалена');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+});
+
+listEl.addEventListener('change', async (e) => {
+  const select = e.target.closest('.status-select');
+  if (!select) return;
+  const id = Number(select.closest('.task').dataset.id);
+  const prev = tasks.find((t) => t.id === id)?.status;
+  select.disabled = true;
+  try {
+    const updated = await api.update(id, { status: select.value });
+    tasks = tasks.map((t) => (t.id === id ? updated : t));
+    render();
+    toast(`Статус: ${STATUS_LABEL[updated.status]}`);
+  } catch (err) {
+    select.value = prev;
+    select.disabled = false;
+    toast(err.message, true);
+  }
+});
+
+filtersEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  filter = btn.dataset.filter;
+  render();
+});
+
+$('#search').addEventListener('input', (e) => {
+  query = e.target.value;
+  render();
+});
+
+// ---------- Старт ----------
+async function load() {
+  try {
+    tasks = await api.list();
+    render();
+  } catch (err) {
+    loadingEl.textContent = `Не удалось загрузить задачи: ${err.message}`;
+  }
+}
+
+load();

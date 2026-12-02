@@ -1,0 +1,186 @@
+const express = require('express');
+const { Pool } = require('pg');
+
+const PORT = Number(process.env.PORT || 3000);
+
+const pool = new Pool({
+  host: process.env.DB_HOST || 'db',
+  port: Number(process.env.DB_PORT || 5432),
+  user: process.env.DB_USER || 'tasktracker',
+  password: process.env.DB_PASSWORD || 'tasktracker',
+  database: process.env.DB_NAME || 'tasktracker',
+});
+
+const STATUSES = ['new', 'in_progress', 'review', 'done'];
+
+// Создаём таблицу при старте. База в соседнем контейнере может подняться
+// чуть позже бэкенда, поэтому пробуем несколько раз.
+async function initDb(retries = 20) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS tasks (
+          id          SERIAL PRIMARY KEY,
+          title       TEXT          NOT NULL,
+          description TEXT          NOT NULL DEFAULT '',
+          price       NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (price >= 0),
+          assignee    TEXT          NOT NULL DEFAULT '',
+          status      TEXT          NOT NULL DEFAULT 'new',
+          created_at  TIMESTAMPTZ   NOT NULL DEFAULT now(),
+          updated_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
+        )
+      `);
+      return;
+    } catch (err) {
+      if (attempt >= retries) throw err;
+      console.log(`База ещё не готова (${err.message}), попытка ${attempt}/${retries}`);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+
+// Проверяет поля задачи. partial = true — для изменения (можно прислать
+// только часть полей), false — для создания (название обязательно).
+function validateTask(body, partial) {
+  if (!body || typeof body !== 'object') return { error: 'Ожидается JSON с полями задачи' };
+  const data = {};
+
+  if ('title' in body || !partial) {
+    if (typeof body.title !== 'string' || !body.title.trim()) return { error: 'Название обязательно' };
+    if (body.title.length > 200) return { error: 'Название длиннее 200 символов' };
+    data.title = body.title.trim();
+  }
+  if ('description' in body) {
+    if (typeof body.description !== 'string') return { error: 'Описание должно быть строкой' };
+    if (body.description.length > 5000) return { error: 'Описание длиннее 5000 символов' };
+    data.description = body.description.trim();
+  }
+  if ('price' in body) {
+    const price = Number(body.price);
+    if (body.price === '' || body.price === null || !Number.isFinite(price) || price < 0) {
+      return { error: 'Цена должна быть неотрицательным числом' };
+    }
+    if (price > 9999999999) return { error: 'Слишком большая цена' };
+    data.price = Math.round(price * 100) / 100;
+  }
+  if ('assignee' in body) {
+    if (typeof body.assignee !== 'string') return { error: 'Исполнитель должен быть строкой' };
+    if (body.assignee.length > 100) return { error: 'Имя исполнителя длиннее 100 символов' };
+    data.assignee = body.assignee.trim();
+  }
+  if ('status' in body) {
+    if (!STATUSES.includes(body.status)) return { error: `Статус должен быть одним из: ${STATUSES.join(', ')}` };
+    data.status = body.status;
+  }
+
+  if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };
+  return { data };
+}
+
+function parseId(raw) {
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+
+// NUMERIC приходит из pg строкой — превращаем в число для фронтенда.
+const toTask = (row) => ({ ...row, price: Number(row.price) });
+
+const app = express();
+app.use(express.json({ limit: '100kb' }));
+
+app.get('/api/health', async (req, res, next) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/tasks', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM tasks ORDER BY id DESC');
+    res.json(rows.map(toTask));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/tasks/:id', async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  try {
+    const { rows } = await pool.query('SELECT * FROM tasks WHERE id = $1', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Задача не найдена' });
+    res.json(toTask(rows[0]));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/tasks', async (req, res, next) => {
+  const { data, error } = validateTask(req.body, false);
+  if (error) return res.status(400).json({ error });
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO tasks (title, description, price, assignee, status)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [data.title, data.description ?? '', data.price ?? 0, data.assignee ?? '', data.status ?? 'new'],
+    );
+    res.status(201).json(toTask(rows[0]));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/tasks/:id', async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  const { data, error } = validateTask(req.body, true);
+  if (error) return res.status(400).json({ error });
+
+  // Имена колонок берутся только из проверенного объекта data, значения идут параметрами.
+  const fields = Object.keys(data);
+  const sets = fields.map((field, i) => `${field} = $${i + 1}`);
+  sets.push('updated_at = now()');
+  try {
+    const { rows } = await pool.query(
+      `UPDATE tasks SET ${sets.join(', ')} WHERE id = $${fields.length + 1} RETURNING *`,
+      [...fields.map((f) => data[f]), id],
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Задача не найдена' });
+    res.json(toTask(rows[0]));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/tasks/:id', async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  try {
+    const { rowCount } = await pool.query('DELETE FROM tasks WHERE id = $1', [id]);
+    if (!rowCount) return res.status(404).json({ error: 'Задача не найдена' });
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Не найдено' }));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
+  console.error(err);
+  res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+});
+
+initDb()
+  .then(() => app.listen(PORT, () => console.log(`Backend слушает порт ${PORT}`)))
+  .catch((err) => {
+    console.error('Не удалось подключиться к базе:', err);
+    process.exit(1);
+  });
+
+process.on('SIGTERM', () => pool.end().finally(() => process.exit(0)));

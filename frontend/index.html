@@ -37,6 +37,11 @@
 
     <section class="toolbar" aria-label="Фильтры">
       <div class="chips" id="filters" role="tablist"></div>
+      <!-- TT-14: фильтр по этапу -->
+      <label class="stage-filter">
+        <span class="visually-hidden">Этап</span>
+        <select id="stageFilter"></select>
+      </label>
       <label class="search">
         <span class="visually-hidden">Поиск</span>
         <input id="search" type="search" placeholder="Поиск по названию или исполнителю" autocomplete="off">
@@ -58,6 +63,7 @@
       <div class="task__main">
         <div class="task__head">
           <span class="task__project"></span>
+          <span class="task__stage"></span>
           <span class="task__id"></span>
           <h2 class="task__title"></h2>
         </div>
@@ -97,10 +103,17 @@
         </button>
       </div>
 
-      <label class="field">
-        <span>Проект</span>
-        <select name="project"></select>
-      </label>
+      <div class="field-row field-row--half">
+        <label class="field">
+          <span>Проект</span>
+          <select name="project"></select>
+        </label>
+        <!-- TT-14: этап -->
+        <label class="field">
+          <span>Этап</span>
+          <select name="stage"></select>
+        </label>
+      </div>
 
       <label class="field">
         <span>Название <b aria-hidden="true">*</b></span>

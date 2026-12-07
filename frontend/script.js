@@ -13,6 +13,9 @@ const PROJECTS = [
   { value: 'TT', label: 'TT · TaskTracker' },
 ];
 
+// TT-14: этапы. Здесь value и подпись совпадают, поэтому достаточно строк.
+const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
+
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
 
 // ---------- API ----------
@@ -38,6 +41,7 @@ const api = {
 let tasks = [];
 let filter = 'all';
 let project = 'all'; // выбранная вкладка проекта
+let stage = 'all';   // фильтр этапа (в TT-21 поставим 'Пилот 0.9' — текущий этап)
 let query = '';
 let editingId = null;
 
@@ -49,6 +53,7 @@ const loadingEl = $('#loading');
 const statsEl = $('#stats');
 const filtersEl = $('#filters');
 const projectTabsEl = $('#projectTabs');
+const stageFilterEl = $('#stageFilter');
 const template = $('#taskTemplate');
 const dialog = $('#taskDialog');
 const form = $('#taskForm');
@@ -61,11 +66,17 @@ function fillStatusOptions(select) {
 }
 fillStatusOptions(form.elements.status);
 for (const p of PROJECTS) form.elements.project.add(new Option(p.label, p.value));
+for (const s of STAGES) form.elements.stage.add(new Option(s, s));
+stageFilterEl.add(new Option('Все этапы', 'all'));
+for (const s of STAGES) stageFilterEl.add(new Option(s, s));
+stageFilterEl.value = stage;
 
 // ---------- Отрисовка ----------
-// Задачи выбранного проекта: от них считаются сводка, чипсы и список.
+// Задачи выбранного проекта и этапа: от них считаются сводка, чипсы и список.
 function projectTasks() {
-  return project === 'all' ? tasks : tasks.filter((t) => t.project === project);
+  return tasks.filter((t) =>
+    (project === 'all' || t.project === project) &&
+    (stage === 'all' || t.stage === stage));
 }
 
 function visibleTasks() {
@@ -151,6 +162,9 @@ function renderTask(task) {
   node.dataset.id = task.id;
   node.dataset.status = task.status;
   node.querySelector('.task__project').textContent = task.project;
+  const stageEl = node.querySelector('.task__stage');
+  stageEl.textContent = task.stage;
+  stageEl.dataset.stage = task.stage; // по нему CSS красит метку
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
   node.querySelector('.task__desc').textContent = task.description;
@@ -211,6 +225,8 @@ function openDialog(task) {
 
   // Новая задача создаётся в проекте открытой вкладки (на «Все проекты» — в ПМ).
   form.elements.project.value = task?.project ?? (project === 'all' ? 'ПМ' : project);
+  // Этап новой задачи — из фильтра, если он выбран, иначе «Бэклог».
+  form.elements.stage.value = task?.stage ?? (stage === 'all' ? 'Бэклог' : stage);
   form.elements.title.value = task?.title ?? '';
   form.elements.description.value = task?.description ?? '';
   form.elements.assignee.value = task?.assignee ?? '';
@@ -247,6 +263,7 @@ form.addEventListener('submit', async (e) => {
 
   const payload = {
     project: form.elements.project.value,
+    stage: form.elements.stage.value,
     title,
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,
@@ -324,6 +341,11 @@ projectTabsEl.addEventListener('click', (e) => {
   const btn = e.target.closest('.project-tab');
   if (!btn) return;
   project = btn.dataset.project;
+  render();
+});
+
+stageFilterEl.addEventListener('change', () => {
+  stage = stageFilterEl.value;
   render();
 });
 

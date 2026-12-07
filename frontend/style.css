@@ -133,6 +133,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip[aria-selected="true"] { background: var(--text); border-color: var(--text); color: #fff; }
 .chip__count { opacity: .6; font-variant-numeric: tabular-nums; }
 
+/* Фильтр этапа (TT-14) */
+.stage-filter { margin-left: auto; }
+.stage-filter select {
+  height: 40px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); font-weight: 600; font-size: 14px;
+}
+
 .search input {
   width: 300px; max-width: 100%; height: 40px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
@@ -160,6 +167,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
   flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
   background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .02em;
 }
+/* Метка этапа (TT-14): у каждого этапа свой цвет */
+.task__stage {
+  flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+  background: var(--surface-2); color: var(--muted);
+}
+.task__stage[data-stage="Пилот 0.9"] { background: var(--accent-soft); color: var(--accent); }
+.task__stage[data-stage="Этап 2"] { background: var(--st-review-bg); color: var(--st-review); }
 .task__id { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .task__title { margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .task__desc {
@@ -220,6 +235,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field input:focus, .field textarea:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--surface); }
 .field input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .field-row { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
+.field-row--half { grid-template-columns: 1fr 1fr; }
 
 .form-error { margin: 0; color: var(--danger); background: var(--danger-soft); padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; }
 

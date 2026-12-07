@@ -13,6 +13,7 @@ const pool = new Pool({
 
 const STATUSES = ['new', 'in_progress', 'review', 'done'];
 const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBooks, TT — сам TaskTracker
+const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог']; // TT-14
 
 // Создаём таблицу при старте. База в соседнем контейнере может подняться
 // чуть позже бэкенда, поэтому пробуем несколько раз.
@@ -94,6 +95,10 @@ function validateTask(body, partial) {
   if ('project' in body) {
     if (!PROJECTS.includes(body.project)) return { error: `Проект должен быть одним из: ${PROJECTS.join(', ')}` };
     data.project = body.project;
+  }
+  if ('stage' in body) {
+    if (!STAGES.includes(body.stage)) return { error: `Этап должен быть одним из: ${STAGES.join(', ')}` };
+    data.stage = body.stage;
   }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };

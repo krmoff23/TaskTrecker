@@ -128,6 +128,12 @@ function validateTask(body, partial) {
     if (!PRIORITIES.includes(body.priority)) return { error: `Важность должна быть одной из: ${PRIORITIES.join(', ')}` };
     data.priority = body.priority;
   }
+  // «Зависит от»: ключи других задач через запятую, например «ПМ-45, ПМ-116» (нужно для TT-21).
+  if ('depends_on' in body) {
+    if (typeof body.depends_on !== 'string') return { error: '«Зависит от» должно быть строкой' };
+    if (body.depends_on.length > 500) return { error: '«Зависит от» длиннее 500 символов' };
+    data.depends_on = body.depends_on.trim();
+  }
   if ('currency' in body) {
     if (!CURRENCIES.includes(body.currency)) return { error: `Валюта должна быть одной из: ${CURRENCIES.join(', ')}` };
     data.currency = body.currency;
@@ -157,9 +163,40 @@ app.get('/api/health', async (req, res, next) => {
   }
 });
 
+// TT-19: фильтры для GET /api/tasks. Для каждого — список допустимых значений.
+const LIST_FILTERS = { project: PROJECTS, stage: STAGES, priority: PRIORITIES, status: STATUSES };
+
+// Собирает WHERE из параметров запроса, например ?project=ПМ&stage=Пилот 0.9&free=1.
+// Имена колонок берутся только из кода, значения идут параметрами $1, $2… — SQL-инъекции нет.
+function buildFilters(query) {
+  const where = [];
+  const params = [];
+  for (const [field, allowed] of Object.entries(LIST_FILTERS)) {
+    if (!(field in query)) continue;
+    if (!allowed.includes(query[field])) {
+      return { error: `Фильтр ${field} должен быть одним из: ${allowed.join(', ')}` };
+    }
+    params.push(query[field]);
+    where.push(`${field} = $${params.length}`);
+  }
+  if ('category' in query) {
+    if (typeof query.category !== 'string') return { error: 'Фильтр category должен быть строкой' };
+    params.push(query.category);
+    where.push(`category = $${params.length}`);
+  }
+  // free=1 — свободные задачи: без исполнителя и в статусе «Новая».
+  if ('free' in query) {
+    if (query.free !== '1' && query.free !== '0') return { error: 'Фильтр free должен быть 1 или 0' };
+    if (query.free === '1') where.push(`assignee = '' AND status = 'new'`);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
+
 app.get('/api/tasks', async (req, res, next) => {
+  const { sql, params, error } = buildFilters(req.query);
+  if (error) return res.status(400).json({ error });
   try {
-    const { rows } = await pool.query(`SELECT * FROM tasks ORDER BY ${ORDER_BY}`);
+    const { rows } = await pool.query(`SELECT * FROM tasks ${sql} ORDER BY ${ORDER_BY}`, params);
     res.json(rows.map(toTask));
   } catch (err) {
     next(err);

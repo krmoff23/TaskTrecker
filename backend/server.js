@@ -15,6 +15,12 @@ const STATUSES = ['new', 'in_progress', 'review', 'done'];
 const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBooks, TT — сам TaskTracker
 const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог']; // TT-14
 const STORY_POINTS = [1, 2, 3, 5, 8, 13]; // TT-16: числа Фибоначчи
+const PRIORITIES = ['critical', 'high', 'normal', 'low']; // TT-17: от самой важной к наименее
+
+// TT-17: витрина — сначала критичные, внутри одной важности дороже выше, потом новее.
+// array_position даёт номер важности в списке PRIORITIES (1 — critical), по нему и сортируем.
+// Список в SQL собирается из констант кода (не из запроса пользователя), поэтому подстановка безопасна.
+const ORDER_BY = `array_position(ARRAY[${PRIORITIES.map((p) => `'${p}'`).join(', ')}], priority), price DESC, id DESC`;
 
 // Создаём таблицу при старте. База в соседнем контейнере может подняться
 // чуть позже бэкенда, поэтому пробуем несколько раз.
@@ -117,6 +123,10 @@ function validateTask(body, partial) {
       data.complexity = sp;
     }
   }
+  if ('priority' in body) {
+    if (!PRIORITIES.includes(body.priority)) return { error: `Важность должна быть одной из: ${PRIORITIES.join(', ')}` };
+    data.priority = body.priority;
+  }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };
   return { data };
@@ -144,7 +154,7 @@ app.get('/api/health', async (req, res, next) => {
 
 app.get('/api/tasks', async (req, res, next) => {
   try {
-    const { rows } = await pool.query('SELECT * FROM tasks ORDER BY id DESC');
+    const { rows } = await pool.query(`SELECT * FROM tasks ORDER BY ${ORDER_BY}`);
     res.json(rows.map(toTask));
   } catch (err) {
     next(err);

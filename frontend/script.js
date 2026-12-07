@@ -20,6 +20,23 @@ const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
 const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 const formatSp = (sp) => (sp == null ? '—' : `${sp} SP`);
 
+// TT-17: важность, от самой важной к наименее. Порядок в массиве = порядок на витрине.
+const PRIORITIES = [
+  { value: 'critical', label: 'Критично' },
+  { value: 'high', label: 'Высокая' },
+  { value: 'normal', label: 'Обычная' },
+  { value: 'low', label: 'Низкая' },
+];
+const PRIORITY_LABEL = Object.fromEntries(PRIORITIES.map((p) => [p.value, p.label]));
+const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p.value, i])); // critical → 0, low → 3
+
+// Сортировка витрины: важность, потом цена (дороже выше), потом новее. Как ORDER BY в API.
+function byPriority(a, b) {
+  return (PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority])
+    || (b.price - a.price)
+    || (b.id - a.id);
+}
+
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
 
 // ---------- API ----------
@@ -47,6 +64,7 @@ let filter = 'all';
 let project = 'all'; // выбранная вкладка проекта
 let stage = 'all';   // фильтр этапа (в TT-21 поставим 'Пилот 0.9' — текущий этап)
 let category = 'all'; // фильтр категории (TT-15)
+let priority = 'all'; // фильтр важности (TT-17)
 let query = '';
 let editingId = null;
 
@@ -60,6 +78,7 @@ const filtersEl = $('#filters');
 const projectTabsEl = $('#projectTabs');
 const stageFilterEl = $('#stageFilter');
 const categoryFilterEl = $('#categoryFilter');
+const priorityFiltersEl = $('#priorityFilters');
 const template = $('#taskTemplate');
 const dialog = $('#taskDialog');
 const form = $('#taskForm');
@@ -75,6 +94,7 @@ for (const p of PROJECTS) form.elements.project.add(new Option(p.label, p.value)
 for (const s of STAGES) form.elements.stage.add(new Option(s, s));
 form.elements.complexity.add(new Option('Не оценено', ''));
 for (const sp of STORY_POINTS) form.elements.complexity.add(new Option(formatSp(sp), sp));
+for (const p of PRIORITIES) form.elements.priority.add(new Option(p.label, p.value));
 stageFilterEl.add(new Option('Все этапы', 'all'));
 for (const s of STAGES) stageFilterEl.add(new Option(s, s));
 stageFilterEl.value = stage;
@@ -111,6 +131,7 @@ function visibleTasks() {
   const q = query.trim().toLowerCase();
   return projectTasks().filter((t) => {
     if (filter !== 'all' && t.status !== filter) return false;
+    if (priority !== 'all' && t.priority !== priority) return false;
     if (!q) return true;
     return t.title.toLowerCase().includes(q) || t.assignee.toLowerCase().includes(q);
   });
@@ -153,6 +174,20 @@ function renderStats() {
   );
 }
 
+// TT-17: чипсы важности со счётчиками — по задачам выбранного проекта, этапа и категории.
+function renderPriorityFilters() {
+  const list = projectTasks();
+  const count = (value) => list.filter((t) => t.priority === value).length;
+  priorityFiltersEl.replaceChildren(
+    chip('all', 'Любая важность', list.length, priority === 'all'),
+    ...PRIORITIES.map((p) => {
+      const btn = chip(p.value, p.label, count(p.value), priority === p.value);
+      btn.dataset.priority = p.value; // по нему CSS рисует цветную точку
+      return btn;
+    }),
+  );
+}
+
 function statCard(label, value, status, extraClass) {
   const el = document.createElement('div');
   el.className = `stat ${extraClass || ''}`;
@@ -171,12 +206,14 @@ function statCard(label, value, status, extraClass) {
   return el;
 }
 
-function chip(value, label, count) {
+// selected — выбрана ли кнопка. По умолчанию сравниваем со статусом,
+// для чипсов важности (TT-17) передаём своё условие.
+function chip(value, label, count, selected = filter === value) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'chip';
   btn.setAttribute('role', 'tab');
-  btn.setAttribute('aria-selected', String(filter === value));
+  btn.setAttribute('aria-selected', String(selected));
   btn.dataset.filter = value;
   const countEl = document.createElement('span');
   countEl.className = 'chip__count';
@@ -189,6 +226,9 @@ function renderTask(task) {
   const node = template.content.firstElementChild.cloneNode(true);
   node.dataset.id = task.id;
   node.dataset.status = task.status;
+  const priorityEl = node.querySelector('.task__priority');
+  priorityEl.textContent = PRIORITY_LABEL[task.priority];
+  priorityEl.dataset.priority = task.priority; // по нему CSS выбирает цвет метки
   node.querySelector('.task__project').textContent = task.project;
   const stageEl = node.querySelector('.task__stage');
   stageEl.textContent = task.stage;
@@ -220,7 +260,8 @@ function render() {
   renderProjects();
   renderCategoryFilter(); // до renderStats: может сбросить фильтр категории
   renderStats();
-  const items = visibleTasks();
+  renderPriorityFilters();
+  const items = visibleTasks().sort(byPriority); // TT-17: витрина по важности
   listEl.replaceChildren(...items.map(renderTask));
   loadingEl.hidden = true;
 
@@ -269,6 +310,8 @@ function openDialog(task) {
   form.elements.assignee.value = task?.assignee ?? '';
   form.elements.price.value = task ? task.price : '';
   form.elements.complexity.value = task?.complexity ?? ''; // '' — «Не оценено»
+  // Важность новой задачи — из фильтра, если он выбран, иначе «Обычная».
+  form.elements.priority.value = task?.priority ?? (priority === 'all' ? 'normal' : priority);
   form.elements.status.value = task?.status ?? 'new';
 
   dialog.showModal();
@@ -308,6 +351,7 @@ form.addEventListener('submit', async (e) => {
     assignee: form.elements.assignee.value,
     price,
     complexity: form.elements.complexity.value, // строка "5" или "" — сервер превратит в число или null
+    priority: form.elements.priority.value,
     status: form.elements.status.value,
   };
 
@@ -391,6 +435,13 @@ stageFilterEl.addEventListener('change', () => {
 
 categoryFilterEl.addEventListener('change', () => {
   category = categoryFilterEl.value;
+  render();
+});
+
+priorityFiltersEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  priority = btn.dataset.filter;
   render();
 });
 

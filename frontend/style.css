@@ -17,6 +17,12 @@
   --st-progress: #a2620c; --st-progress-bg: #fbefd9;
   --st-review: #6a4fb0;   --st-review-bg: #ece6f8;
   --st-done: #1f6b4f;     --st-done-bg: #e2efe8;
+
+  /* TT-17: цвета важности */
+  --pr-critical: #b4412f; --pr-critical-bg: #f8e5e1;
+  --pr-high: #a2620c;     --pr-high-bg: #fbefd9;
+  --pr-normal: #5b6b82;   --pr-normal-bg: #e8edf4;
+  --pr-low: #8a8478;      --pr-low-bg: #efebe3;
 }
 
 * { box-sizing: border-box; }
@@ -133,6 +139,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip[aria-selected="true"] { background: var(--text); border-color: var(--text); color: #fff; }
 .chip__count { opacity: .6; font-variant-numeric: tabular-nums; }
 
+/* Чипсы важности (TT-17): отдельная строка над фильтрами, у каждой цветная точка */
+.chips--priority { margin-bottom: 12px; }
+.chip[data-priority]::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pr-color);
+}
+.chip[data-priority="critical"] { --pr-color: var(--pr-critical); }
+.chip[data-priority="high"] { --pr-color: var(--pr-high); }
+.chip[data-priority="normal"] { --pr-color: var(--pr-normal); }
+.chip[data-priority="low"] { --pr-color: var(--pr-low); }
+
 /* Фильтр этапа (TT-14) */
 .stage-filter { margin-left: auto; }
 .stage-filter select {
@@ -166,11 +182,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .task[data-status="done"] { --st-color: var(--st-done); }
 .task[data-status="done"] .task__title { color: var(--muted); text-decoration: line-through; text-decoration-color: #c9c2b5; }
 
-.task__head { display: flex; align-items: baseline; gap: 8px; }
+/* flex-wrap: если меткам и названию тесно, название уходит на строку ниже (TT-17) */
+.task__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .task__project {
   flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
   background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .02em;
 }
+/* Метка важности (TT-17): цвет по data-priority */
+.task__priority {
+  flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 800; white-space: nowrap;
+  color: var(--pr-color); background: var(--pr-bg);
+}
+.task__priority[data-priority="critical"] { --pr-color: var(--pr-critical); --pr-bg: var(--pr-critical-bg); }
+.task__priority[data-priority="high"] { --pr-color: var(--pr-high); --pr-bg: var(--pr-high-bg); }
+.task__priority[data-priority="normal"] { --pr-color: var(--pr-normal); --pr-bg: var(--pr-normal-bg); }
+.task__priority[data-priority="low"] { --pr-color: var(--pr-low); --pr-bg: var(--pr-low-bg); }
+
 /* Метка этапа (TT-14): у каждого этапа свой цвет */
 .task__stage {
   flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
@@ -180,7 +208,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .task__stage[data-stage="Пилот 0.9"] { background: var(--accent-soft); color: var(--accent); }
 .task__stage[data-stage="Этап 2"] { background: var(--st-review-bg); color: var(--st-review); }
 .task__id { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.task__title { margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.task__title { flex: 1 1 220px; margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 /* Категория (TT-15): мелкая строка между названием и описанием */
 .task__category { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: var(--accent); }
 .task__category:empty { display: none; }

@@ -35,6 +35,9 @@
 
     <section class="stats" id="stats" aria-label="Сводка"></section>
 
+    <!-- TT-17: чипсы важности. Кнопки рисует script.js (renderPriorityFilters) -->
+    <div class="chips chips--priority" id="priorityFilters" aria-label="Важность"></div>
+
     <section class="toolbar" aria-label="Фильтры">
       <div class="chips" id="filters" role="tablist"></div>
       <!-- TT-14: фильтр по этапу -->
@@ -67,6 +70,7 @@
     <li class="task">
       <div class="task__main">
         <div class="task__head">
+          <span class="task__priority"></span>
           <span class="task__project"></span>
           <span class="task__stage"></span>
           <span class="task__id"></span>
@@ -160,10 +164,17 @@
         </label>
       </div>
 
-      <label class="field">
-        <span>Статус</span>
-        <select name="status"></select>
-      </label>
+      <div class="field-row field-row--half">
+        <!-- TT-17: важность -->
+        <label class="field">
+          <span>Важность</span>
+          <select name="priority"></select>
+        </label>
+        <label class="field">
+          <span>Статус</span>
+          <select name="status"></select>
+        </label>
+      </div>
 
       <p class="form-error" id="formError" role="alert" hidden></p>
 

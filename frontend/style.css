@@ -176,6 +176,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 16px 16px 16px 20px; box-shadow: var(--shadow);
   border-left: 4px solid var(--st-color, var(--border));
 }
+/* Карточка кликабельна: открывает просмотр задачи */
+.task { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.task:hover { border-color: #cfc7b8; box-shadow: 0 1px 2px rgba(40, 30, 10, .05), 0 10px 28px rgba(40, 30, 10, .09); }
 .task[data-status="new"] { --st-color: var(--st-new); }
 .task[data-status="in_progress"] { --st-color: var(--st-progress); }
 .task[data-status="review"] { --st-color: var(--st-review); }
@@ -278,6 +281,24 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field-row--half { grid-template-columns: 1fr 1fr; }
 .field-row--three { grid-template-columns: 1fr 130px 130px; } /* Исполнитель · Цена · Сложность */
 
+/* Окно просмотра задачи */
+.modal--view { width: min(680px, calc(100% - 32px)); }
+.view__head { align-items: flex-start; gap: 12px; }
+.view__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; }
+.view__title { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.view__fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin: 0;
+  padding: 14px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
+}
+.view__fields dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+.view__fields dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.view__desc {
+  white-space: pre-wrap; /* сохраняем переносы строк и абзацы из описания */
+  overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto;
+  font-size: 15px; line-height: 1.6;
+}
+.view__desc.is-empty { color: var(--muted); }
+
 .form-error { margin: 0; color: var(--danger); background: var(--danger-soft); padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; }
 
 /* Уведомление */
@@ -307,6 +328,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .task__meta { grid-template-columns: 1fr 1fr; } /* 4 поля — ровно 2×2 */
   .field-row, .field-row--half, .field-row--three { grid-template-columns: 1fr; }
   .modal__form { padding: 18px; }
+  .view__fields { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

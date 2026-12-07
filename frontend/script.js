@@ -231,6 +231,7 @@ function renderTask(task) {
   const node = template.content.firstElementChild.cloneNode(true);
   node.dataset.id = task.id;
   node.dataset.status = task.status;
+  node.tabIndex = 0; // до карточки можно дойти клавишей Tab и открыть по Enter
   const priorityEl = node.querySelector('.task__priority');
   priorityEl.textContent = PRIORITY_LABEL[task.priority];
   priorityEl.dataset.priority = task.priority; // по нему CSS выбирает цвет метки
@@ -384,6 +385,74 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- Просмотр задачи ----------
+// Окно только для чтения: все поля и описание целиком. Открывается кликом по карточке.
+const viewDialog = $('#viewDialog');
+const dateTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+let viewingId = null;
+
+// Метка как на карточке: тот же класс и data-атрибут, поэтому цвета берутся из тех же стилей.
+function badge(className, text, dataKey, dataValue) {
+  const el = document.createElement('span');
+  el.className = className;
+  el.textContent = text;
+  if (dataKey) el.dataset[dataKey] = dataValue;
+  return el;
+}
+
+function openView(task) {
+  viewingId = task.id;
+  $('#viewBadges').replaceChildren(
+    badge('task__priority', PRIORITY_LABEL[task.priority], 'priority', task.priority),
+    badge('task__project', task.project),
+    badge('task__stage', task.stage, 'stage', task.stage),
+    badge('task__id', `#${task.id}`),
+  );
+  $('#viewTitle').textContent = task.title;
+
+  // Пары «название поля — значение». Пустые значения показываем прочерком.
+  const fields = [
+    ['Исполнитель', task.assignee || 'Не назначен'],
+    ['Статус', STATUS_LABEL[task.status]],
+    ['Цена', formatMoney(task.price, task.currency)],
+    ['Сложность', formatSp(task.complexity)],
+    ['Категория', task.category || '—'],
+    ['Зависит от', task.depends_on || '—'],
+    ['Создана', dateTime.format(new Date(task.created_at))],
+    ['Изменена', dateTime.format(new Date(task.updated_at))],
+  ];
+  // Каждая пара dt + dd в своём <div> — так сетка ставит пару в одну ячейку.
+  $('#viewFields').replaceChildren(...fields.map(([label, value]) => {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    const pair = document.createElement('div');
+    pair.append(dt, dd);
+    return pair;
+  }));
+
+  const desc = $('#viewDesc');
+  desc.textContent = task.description || 'Описания нет';
+  desc.classList.toggle('is-empty', !task.description);
+
+  viewDialog.showModal();
+}
+
+function closeView() {
+  viewDialog.close();
+  viewingId = null;
+}
+
+$('#closeView').addEventListener('click', closeView);
+$('#viewCloseBtn').addEventListener('click', closeView);
+viewDialog.addEventListener('click', (e) => { if (e.target === viewDialog) closeView(); });
+$('#viewEditBtn').addEventListener('click', () => {
+  const task = tasks.find((t) => t.id === viewingId);
+  closeView();
+  if (task) openDialog(task);
+});
+
 $('#addBtn').addEventListener('click', () => openDialog(null));
 $('#closeDialog').addEventListener('click', closeDialog);
 $('#cancelBtn').addEventListener('click', closeDialog);
@@ -392,7 +461,15 @@ dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog()
 // ---------- Действия в списке ----------
 listEl.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-action]');
-  if (!btn) return;
+  if (!btn) {
+    // Клик по самой карточке открывает просмотр. Кроме выбора статуса: он меняет статус прямо в списке.
+    const card = e.target.closest('.task');
+    if (card && !e.target.closest('select')) {
+      const task = tasks.find((t) => t.id === Number(card.dataset.id));
+      if (task) openView(task);
+    }
+    return;
+  }
   const id = Number(btn.closest('.task').dataset.id);
   const task = tasks.find((t) => t.id === id);
   if (!task) return;
@@ -410,6 +487,13 @@ listEl.addEventListener('click', async (e) => {
       toast(err.message, true);
     }
   }
+});
+
+// С клавиатуры: Tab до карточки и Enter — тоже открывает просмотр.
+listEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.classList.contains('task')) return;
+  const task = tasks.find((t) => t.id === Number(e.target.dataset.id));
+  if (task) openView(task);
 });
 
 listEl.addEventListener('change', async (e) => {

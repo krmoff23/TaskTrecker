@@ -194,6 +194,26 @@
     </form>
   </dialog>
 
+  <!-- Просмотр задачи: открывается кликом по карточке, только для чтения.
+       Содержимое заполняет script.js (openView). -->
+  <dialog class="modal modal--view" id="viewDialog" aria-labelledby="viewTitle">
+    <div class="modal__form">
+      <div class="modal__head view__head">
+        <div class="view__badges" id="viewBadges"></div>
+        <button class="icon-btn" type="button" id="closeView" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <h2 class="view__title" id="viewTitle"></h2>
+      <dl class="view__fields" id="viewFields"></dl>
+      <div class="view__desc" id="viewDesc"></div>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" type="button" id="viewCloseBtn">Закрыть</button>
+        <button class="btn btn--primary" type="button" id="viewEditBtn">Редактировать</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="script.js"></script>

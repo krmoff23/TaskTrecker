@@ -217,6 +217,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .task__desc:empty { display: none; }
+/* «Зависит от» (TT-21) */
+.task__deps { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.task__deps:empty { display: none; }
 
 .task__meta { display: grid; grid-template-columns: 140px 100px 80px 150px; gap: 16px; align-items: center; } /* TT-16: +колонка «Сложность» */
 .task__field { display: grid; gap: 2px; min-width: 0; }

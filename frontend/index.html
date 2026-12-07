@@ -78,6 +78,8 @@
         </div>
         <p class="task__category"></p>
         <p class="task__desc"></p>
+        <!-- TT-21: «Зависит от» после переноса из описания в поле -->
+        <p class="task__deps"></p>
       </div>
       <div class="task__meta">
         <div class="task__field">
@@ -131,11 +133,18 @@
       </div>
 
       <!-- TT-15: категория, подсказки из уже введённых значений -->
-      <label class="field">
-        <span>Категория</span>
-        <input name="category" maxlength="100" list="categories" placeholder="Например, Инфраструктура">
-        <datalist id="categories"></datalist>
-      </label>
+      <div class="field-row field-row--half">
+        <label class="field">
+          <span>Категория</span>
+          <input name="category" maxlength="100" list="categories" placeholder="Например, Инфраструктура">
+          <datalist id="categories"></datalist>
+        </label>
+        <!-- TT-21: зависимости — ключи других задач через запятую -->
+        <label class="field">
+          <span>Зависит от</span>
+          <input name="depends_on" maxlength="500" placeholder="Например, ПМ-45, ПМ-116">
+        </label>
+      </div>
 
       <label class="field">
         <span>Название <b aria-hidden="true">*</b></span>

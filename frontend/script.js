@@ -242,6 +242,8 @@ function renderTask(task) {
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
   node.querySelector('.task__desc').textContent = task.description;
+  // TT-21: пустая строка — CSS прячет абзац через :empty
+  node.querySelector('.task__deps').textContent = task.depends_on ? `Зависит от: ${task.depends_on}` : '';
 
   const assignee = node.querySelector('.task__assignee');
   assignee.textContent = task.assignee || 'Не назначен';
@@ -310,6 +312,7 @@ function openDialog(task) {
   form.elements.stage.value = task?.stage ?? (stage === 'all' ? 'Бэклог' : stage);
   // Категория новой задачи — из фильтра, если он выбран.
   form.elements.category.value = task?.category ?? (category === 'all' ? '' : category);
+  form.elements.depends_on.value = task?.depends_on ?? '';
   form.elements.title.value = task?.title ?? '';
   form.elements.description.value = task?.description ?? '';
   form.elements.assignee.value = task?.assignee ?? '';
@@ -351,6 +354,7 @@ form.addEventListener('submit', async (e) => {
     project: form.elements.project.value,
     stage: form.elements.stage.value,
     category: form.elements.category.value,
+    depends_on: form.elements.depends_on.value,
     title,
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,

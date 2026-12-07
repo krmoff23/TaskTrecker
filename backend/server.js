@@ -14,6 +14,7 @@ const pool = new Pool({
 const STATUSES = ['new', 'in_progress', 'review', 'done'];
 const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBooks, TT — сам TaskTracker
 const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог']; // TT-14
+const STORY_POINTS = [1, 2, 3, 5, 8, 13]; // TT-16: числа Фибоначчи
 
 // Создаём таблицу при старте. База в соседнем контейнере может подняться
 // чуть позже бэкенда, поэтому пробуем несколько раз.
@@ -105,6 +106,16 @@ function validateTask(body, partial) {
     if (typeof body.category !== 'string') return { error: 'Категория должна быть строкой' };
     if (body.category.length > 100) return { error: 'Категория длиннее 100 символов' };
     data.category = body.category.trim();
+  }
+  // TT-16: null или '' — «не оценено», иначе число из STORY_POINTS. Форма присылает строку "5".
+  if ('complexity' in body) {
+    if (body.complexity === null || body.complexity === '') {
+      data.complexity = null;
+    } else {
+      const sp = Number(body.complexity);
+      if (!STORY_POINTS.includes(sp)) return { error: `Сложность должна быть одной из: ${STORY_POINTS.join(', ')}` };
+      data.complexity = sp;
+    }
   }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };

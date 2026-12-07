@@ -190,12 +190,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .task__desc:empty { display: none; }
 
-.task__meta { display: grid; grid-template-columns: 140px 100px 150px; gap: 16px; align-items: center; }
+.task__meta { display: grid; grid-template-columns: 140px 100px 80px 150px; gap: 16px; align-items: center; } /* TT-16: +колонка «Сложность» */
 .task__field { display: grid; gap: 2px; min-width: 0; }
 .task__label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .task__assignee { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task__assignee.is-empty { color: var(--muted); font-weight: 500; }
 .task__price { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task__sp { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task__sp.is-empty { color: var(--muted); font-weight: 500; }
 .task__actions { display: flex; gap: 2px; }
 
 .status-select {
@@ -243,6 +245,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .field-row { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
 .field-row--half { grid-template-columns: 1fr 1fr; }
+.field-row--three { grid-template-columns: 1fr 130px 130px; } /* Исполнитель · Цена · Сложность */
 
 .form-error { margin: 0; color: var(--danger); background: var(--danger-soft); padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; }
 
@@ -259,7 +262,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stat--sum { grid-column: span 3; }
   .task { grid-template-columns: minmax(0, 1fr) auto; }
-  .task__meta { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .task__meta { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .task__actions { grid-column: 2; grid-row: 1; align-self: start; }
 }
 
@@ -270,9 +273,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .stat--sum { grid-column: span 2; }
   .search { flex-basis: 100%; }
   .task { gap: 12px; padding: 14px; }
-  .task__meta { grid-template-columns: 1fr 1fr; }
-  .task__meta .task__field:last-child { grid-column: span 2; }
-  .field-row { grid-template-columns: 1fr; }
+  .task__meta { grid-template-columns: 1fr 1fr; } /* 4 поля — ровно 2×2 */
+  .field-row, .field-row--half, .field-row--three { grid-template-columns: 1fr; }
   .modal__form { padding: 18px; }
 }
 

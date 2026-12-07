@@ -84,6 +84,11 @@
           <span class="task__label">Цена</span>
           <span class="task__price"></span>
         </div>
+        <!-- TT-16: сложность рядом с ценой -->
+        <div class="task__field">
+          <span class="task__label">Сложность</span>
+          <span class="task__sp"></span>
+        </div>
         <div class="task__field">
           <span class="task__label">Статус</span>
           <select class="status-select" aria-label="Статус задачи"></select>
@@ -138,7 +143,7 @@
         <textarea name="description" rows="4" maxlength="5000" placeholder="Что нужно сделать и какой результат ждём"></textarea>
       </label>
 
-      <div class="field-row">
+      <div class="field-row field-row--three">
         <label class="field">
           <span>Исполнитель</span>
           <input name="assignee" maxlength="100" list="assignees" placeholder="Имя">
@@ -147,6 +152,11 @@
         <label class="field">
           <span>Цена, €</span>
           <input name="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
+        </label>
+        <!-- TT-16: сложность в story points -->
+        <label class="field">
+          <span>Сложность</span>
+          <select name="complexity"></select>
         </label>
       </div>
 

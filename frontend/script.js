@@ -16,6 +16,10 @@ const PROJECTS = [
 // TT-14: этапы. Здесь value и подпись совпадают, поэтому достаточно строк.
 const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
 
+// TT-16: сложность в story points. null — «не оценено».
+const STORY_POINTS = [1, 2, 3, 5, 8, 13];
+const formatSp = (sp) => (sp == null ? '—' : `${sp} SP`);
+
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
 
 // ---------- API ----------
@@ -69,6 +73,8 @@ function fillStatusOptions(select) {
 fillStatusOptions(form.elements.status);
 for (const p of PROJECTS) form.elements.project.add(new Option(p.label, p.value));
 for (const s of STAGES) form.elements.stage.add(new Option(s, s));
+form.elements.complexity.add(new Option('Не оценено', ''));
+for (const sp of STORY_POINTS) form.elements.complexity.add(new Option(formatSp(sp), sp));
 stageFilterEl.add(new Option('Все этапы', 'all'));
 for (const s of STAGES) stageFilterEl.add(new Option(s, s));
 stageFilterEl.value = stage;
@@ -199,6 +205,10 @@ function renderTask(task) {
 
   node.querySelector('.task__price').textContent = money.format(task.price);
 
+  const spEl = node.querySelector('.task__sp');
+  spEl.textContent = formatSp(task.complexity);
+  spEl.classList.toggle('is-empty', task.complexity == null);
+
   const select = node.querySelector('.status-select');
   fillStatusOptions(select);
   select.value = task.status;
@@ -258,6 +268,7 @@ function openDialog(task) {
   form.elements.description.value = task?.description ?? '';
   form.elements.assignee.value = task?.assignee ?? '';
   form.elements.price.value = task ? task.price : '';
+  form.elements.complexity.value = task?.complexity ?? ''; // '' — «Не оценено»
   form.elements.status.value = task?.status ?? 'new';
 
   dialog.showModal();
@@ -296,6 +307,7 @@ form.addEventListener('submit', async (e) => {
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,
     price,
+    complexity: form.elements.complexity.value, // строка "5" или "" — сервер превратит в число или null
     status: form.elements.status.value,
   };
 

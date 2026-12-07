@@ -6,6 +6,13 @@ const STATUSES = [
 ];
 const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.value, s.label]));
 
+// TT-13: проекты. value хранится в базе, label показывается в интерфейсе.
+const PROJECTS = [
+  { value: 'ПМ', label: 'ПМ · blizu' },
+  { value: 'SB', label: 'SB · SongBooks' },
+  { value: 'TT', label: 'TT · TaskTracker' },
+];
+
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
 
 // ---------- API ----------
@@ -30,6 +37,7 @@ const api = {
 // ---------- Состояние ----------
 let tasks = [];
 let filter = 'all';
+let project = 'all'; // выбранная вкладка проекта
 let query = '';
 let editingId = null;
 
@@ -40,6 +48,7 @@ const emptyEl = $('#empty');
 const loadingEl = $('#loading');
 const statsEl = $('#stats');
 const filtersEl = $('#filters');
+const projectTabsEl = $('#projectTabs');
 const template = $('#taskTemplate');
 const dialog = $('#taskDialog');
 const form = $('#taskForm');
@@ -51,21 +60,45 @@ function fillStatusOptions(select) {
   for (const s of STATUSES) select.add(new Option(s.label, s.value));
 }
 fillStatusOptions(form.elements.status);
+for (const p of PROJECTS) form.elements.project.add(new Option(p.label, p.value));
 
 // ---------- Отрисовка ----------
+// Задачи выбранного проекта: от них считаются сводка, чипсы и список.
+function projectTasks() {
+  return project === 'all' ? tasks : tasks.filter((t) => t.project === project);
+}
+
 function visibleTasks() {
   const q = query.trim().toLowerCase();
-  return tasks.filter((t) => {
+  return projectTasks().filter((t) => {
     if (filter !== 'all' && t.status !== filter) return false;
     if (!q) return true;
     return t.title.toLowerCase().includes(q) || t.assignee.toLowerCase().includes(q);
   });
 }
 
+function renderProjects() {
+  const tabs = [{ value: 'all', label: 'Все проекты' }, ...PROJECTS].map((p) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'project-tab';
+    btn.dataset.project = p.value;
+    btn.setAttribute('aria-pressed', String(project === p.value));
+    const count = p.value === 'all' ? tasks.length : tasks.filter((t) => t.project === p.value).length;
+    const countEl = document.createElement('span');
+    countEl.className = 'chip__count';
+    countEl.textContent = count;
+    btn.append(p.label, ' ', countEl);
+    return btn;
+  });
+  projectTabsEl.replaceChildren(...tabs);
+}
+
 function renderStats() {
+  const list = projectTasks();
   const counts = Object.fromEntries(STATUSES.map((s) => [s.value, 0]));
   let openSum = 0;
-  for (const t of tasks) {
+  for (const t of list) {
     counts[t.status] = (counts[t.status] || 0) + 1;
     if (t.status !== 'done') openSum += t.price;
   }
@@ -76,7 +109,7 @@ function renderStats() {
   );
 
   filtersEl.replaceChildren(
-    chip('all', 'Все', tasks.length),
+    chip('all', 'Все', list.length),
     ...STATUSES.map((s) => chip(s.value, s.label, counts[s.value])),
   );
 }
@@ -117,6 +150,7 @@ function renderTask(task) {
   const node = template.content.firstElementChild.cloneNode(true);
   node.dataset.id = task.id;
   node.dataset.status = task.status;
+  node.querySelector('.task__project').textContent = task.project;
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
   node.querySelector('.task__desc').textContent = task.description;
@@ -136,6 +170,7 @@ function renderTask(task) {
 }
 
 function render() {
+  renderProjects();
   renderStats();
   const items = visibleTasks();
   listEl.replaceChildren(...items.map(renderTask));
@@ -174,6 +209,8 @@ function openDialog(task) {
   form.elements.title.removeAttribute('aria-invalid');
   formError.hidden = true;
 
+  // Новая задача создаётся в проекте открытой вкладки (на «Все проекты» — в ПМ).
+  form.elements.project.value = task?.project ?? (project === 'all' ? 'ПМ' : project);
   form.elements.title.value = task?.title ?? '';
   form.elements.description.value = task?.description ?? '';
   form.elements.assignee.value = task?.assignee ?? '';
@@ -209,6 +246,7 @@ form.addEventListener('submit', async (e) => {
   if (!Number.isFinite(price) || price < 0) return showFormError('Цена должна быть неотрицательным числом');
 
   const payload = {
+    project: form.elements.project.value,
     title,
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,
@@ -280,6 +318,13 @@ listEl.addEventListener('change', async (e) => {
     select.disabled = false;
     toast(err.message, true);
   }
+});
+
+projectTabsEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.project-tab');
+  if (!btn) return;
+  project = btn.dataset.project;
+  render();
 });
 
 filtersEl.addEventListener('click', (e) => {

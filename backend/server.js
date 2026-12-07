@@ -12,6 +12,7 @@ const pool = new Pool({
 });
 
 const STATUSES = ['new', 'in_progress', 'review', 'done'];
+const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBooks, TT — сам TaskTracker
 
 // Создаём таблицу при старте. База в соседнем контейнере может подняться
 // чуть позже бэкенда, поэтому пробуем несколько раз.
@@ -90,6 +91,10 @@ function validateTask(body, partial) {
     if (!STATUSES.includes(body.status)) return { error: `Статус должен быть одним из: ${STATUSES.join(', ')}` };
     data.status = body.status;
   }
+  if ('project' in body) {
+    if (!PROJECTS.includes(body.project)) return { error: `Проект должен быть одним из: ${PROJECTS.join(', ')}` };
+    data.project = body.project;
+  }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };
   return { data };
@@ -139,11 +144,14 @@ app.get('/api/tasks/:id', async (req, res, next) => {
 app.post('/api/tasks', async (req, res, next) => {
   const { data, error } = validateTask(req.body, false);
   if (error) return res.status(400).json({ error });
+  // Вставляем только присланные поля, для остальных база подставит DEFAULT.
+  // Так новые поля не нужно дописывать сюда: достаточно проверки в validateTask.
+  const fields = Object.keys(data);
+  const placeholders = fields.map((_, i) => `$${i + 1}`);
   try {
     const { rows } = await pool.query(
-      `INSERT INTO tasks (title, description, price, assignee, status)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [data.title, data.description ?? '', data.price ?? 0, data.assignee ?? '', data.status ?? 'new'],
+      `INSERT INTO tasks (${fields.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING *`,
+      fields.map((f) => data[f]),
     );
     res.status(201).json(toTask(rows[0]));
   } catch (err) {

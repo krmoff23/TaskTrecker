@@ -26,9 +26,12 @@
 
   <main class="container">
     <section class="hero">
-      <h1>Таск-трекер проекта blizu</h1>
-      <p>Все задачи команды в одном месте: кто делает, сколько стоит и на каком этапе.</p>
+      <h1>Таск-трекер команды</h1>
+      <p>Все задачи проектов в одном месте: кто делает, сколько стоит и на каком этапе.</p>
     </section>
+
+    <!-- TT-13: вкладки проектов. Кнопки рисует script.js (renderProjects) -->
+    <nav class="projects" id="projectTabs" aria-label="Проекты"></nav>
 
     <section class="stats" id="stats" aria-label="Сводка"></section>
 
@@ -54,6 +57,7 @@
     <li class="task">
       <div class="task__main">
         <div class="task__head">
+          <span class="task__project"></span>
           <span class="task__id"></span>
           <h2 class="task__title"></h2>
         </div>
@@ -92,6 +96,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
+
+      <label class="field">
+        <span>Проект</span>
+        <select name="project"></select>
+      </label>
 
       <label class="field">
         <span>Название <b aria-hidden="true">*</b></span>

@@ -89,6 +89,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero h1 { margin: 0 0 6px; font-size: clamp(26px, 4vw, 36px); line-height: 1.15; letter-spacing: -.03em; font-weight: 800; }
 .hero p { margin: 0; color: var(--muted); max-width: 560px; }
 
+/* Вкладки проектов (TT-13) */
+.projects {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px;
+  padding: 4px; width: fit-content; max-width: 100%;
+  background: var(--surface-2); border-radius: 999px;
+}
+.project-tab {
+  height: 36px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--muted); font-weight: 700; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background-color .15s ease, color .15s ease;
+}
+.project-tab:hover { color: var(--text); }
+.project-tab[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+
 /* Сводка */
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .stat {
@@ -141,6 +156,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .task[data-status="done"] .task__title { color: var(--muted); text-decoration: line-through; text-decoration-color: #c9c2b5; }
 
 .task__head { display: flex; align-items: baseline; gap: 8px; }
+.task__project {
+  flex: none; align-self: center; padding: 1px 8px; border-radius: 6px;
+  background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .02em;
+}
 .task__id { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .task__title { margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .task__desc {

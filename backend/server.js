@@ -30,6 +30,24 @@ async function initDb(retries = 20) {
           updated_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
         )
       `);
+
+      // Миграция (TT-12): новые поля добавляются к уже существующей таблице.
+      // IF NOT EXISTS — если колонка уже есть, команда ничего не делает,
+      // поэтому повторный перезапуск ничего не ломает и задачи не теряются.
+      await pool.query(`
+        ALTER TABLE tasks
+          ADD COLUMN IF NOT EXISTS project    TEXT    NOT NULL DEFAULT 'ПМ'
+            CHECK (project IN ('ПМ', 'SB', 'TT')),
+          ADD COLUMN IF NOT EXISTS stage      TEXT    NOT NULL DEFAULT 'Бэклог'
+            CHECK (stage IN ('Пилот 0.9', 'Этап 2', 'Бэклог')),
+          ADD COLUMN IF NOT EXISTS category   TEXT    NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS complexity INTEGER
+            CHECK (complexity IN (1, 2, 3, 5, 8, 13)),
+          ADD COLUMN IF NOT EXISTS priority   TEXT    NOT NULL DEFAULT 'normal'
+            CHECK (priority IN ('critical', 'high', 'normal', 'low')),
+          ADD COLUMN IF NOT EXISTS currency   TEXT    NOT NULL DEFAULT 'USDT',
+          ADD COLUMN IF NOT EXISTS depends_on TEXT    NOT NULL DEFAULT ''
+      `);
       return;
     } catch (err) {
       if (attempt >= retries) throw err;

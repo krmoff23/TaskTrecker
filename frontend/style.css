@@ -139,12 +139,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
   height: 40px; padding: 0 14px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--border); background: var(--surface); font-weight: 600; font-size: 14px;
 }
+.stage-filter select:disabled { opacity: .5; cursor: default; }
+/* Фильтр категории (TT-15) — того же вида, стоит сразу за фильтром этапа */
+.category-filter { margin-left: 0; }
+.category-filter select { max-width: 220px; }
 
 .search input {
   width: 300px; max-width: 100%; height: 40px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
 }
-.search { flex: 0 1 300px; }
+.search { flex: 1 1 240px; } /* растягивается, если перенесётся на новую строку */
 .search input { width: 100%; }
 
 /* Список задач */
@@ -177,6 +181,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .task__stage[data-stage="Этап 2"] { background: var(--st-review-bg); color: var(--st-review); }
 .task__id { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .task__title { margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+/* Категория (TT-15): мелкая строка между названием и описанием */
+.task__category { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: var(--accent); }
+.task__category:empty { display: none; }
 .task__desc {
   margin: 4px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;

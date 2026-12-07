@@ -42,6 +42,11 @@
         <span class="visually-hidden">Этап</span>
         <select id="stageFilter"></select>
       </label>
+      <!-- TT-15: фильтр по категории, список собирается из задач -->
+      <label class="stage-filter category-filter">
+        <span class="visually-hidden">Категория</span>
+        <select id="categoryFilter"></select>
+      </label>
       <label class="search">
         <span class="visually-hidden">Поиск</span>
         <input id="search" type="search" placeholder="Поиск по названию или исполнителю" autocomplete="off">
@@ -67,6 +72,7 @@
           <span class="task__id"></span>
           <h2 class="task__title"></h2>
         </div>
+        <p class="task__category"></p>
         <p class="task__desc"></p>
       </div>
       <div class="task__meta">
@@ -114,6 +120,13 @@
           <select name="stage"></select>
         </label>
       </div>
+
+      <!-- TT-15: категория, подсказки из уже введённых значений -->
+      <label class="field">
+        <span>Категория</span>
+        <input name="category" maxlength="100" list="categories" placeholder="Например, Инфраструктура">
+        <datalist id="categories"></datalist>
+      </label>
 
       <label class="field">
         <span>Название <b aria-hidden="true">*</b></span>

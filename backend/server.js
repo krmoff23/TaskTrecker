@@ -100,6 +100,12 @@ function validateTask(body, partial) {
     if (!STAGES.includes(body.stage)) return { error: `Этап должен быть одним из: ${STAGES.join(', ')}` };
     data.stage = body.stage;
   }
+  // TT-15: категорий много и появляются новые, поэтому без жёсткого списка — как у assignee.
+  if ('category' in body) {
+    if (typeof body.category !== 'string') return { error: 'Категория должна быть строкой' };
+    if (body.category.length > 100) return { error: 'Категория длиннее 100 символов' };
+    data.category = body.category.trim();
+  }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };
   return { data };

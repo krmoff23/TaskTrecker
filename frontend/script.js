@@ -42,6 +42,7 @@ let tasks = [];
 let filter = 'all';
 let project = 'all'; // выбранная вкладка проекта
 let stage = 'all';   // фильтр этапа (в TT-21 поставим 'Пилот 0.9' — текущий этап)
+let category = 'all'; // фильтр категории (TT-15)
 let query = '';
 let editingId = null;
 
@@ -54,6 +55,7 @@ const statsEl = $('#stats');
 const filtersEl = $('#filters');
 const projectTabsEl = $('#projectTabs');
 const stageFilterEl = $('#stageFilter');
+const categoryFilterEl = $('#categoryFilter');
 const template = $('#taskTemplate');
 const dialog = $('#taskDialog');
 const form = $('#taskForm');
@@ -76,7 +78,27 @@ stageFilterEl.value = stage;
 function projectTasks() {
   return tasks.filter((t) =>
     (project === 'all' || t.project === project) &&
-    (stage === 'all' || t.stage === stage));
+    (stage === 'all' || t.stage === stage) &&
+    (category === 'all' || t.category === category));
+}
+
+// Уникальные непустые значения поля из всех задач, по алфавиту.
+// Нужна для подсказок исполнителей и категорий.
+function uniqueValues(field) {
+  return [...new Set(tasks.map((t) => t[field]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+// TT-15: список категорий в фильтре строится из задач, поэтому обновляется при каждой отрисовке.
+function renderCategoryFilter() {
+  const names = uniqueValues('category');
+  categoryFilterEl.replaceChildren(
+    new Option('Все категории', 'all'),
+    ...names.map((n) => new Option(n, n)),
+  );
+  // Если выбранной категории больше нет ни у одной задачи — сбрасываем фильтр.
+  if (category !== 'all' && !names.includes(category)) category = 'all';
+  categoryFilterEl.value = category;
+  categoryFilterEl.disabled = names.length === 0;
 }
 
 function visibleTasks() {
@@ -165,6 +187,7 @@ function renderTask(task) {
   const stageEl = node.querySelector('.task__stage');
   stageEl.textContent = task.stage;
   stageEl.dataset.stage = task.stage; // по нему CSS красит метку
+  node.querySelector('.task__category').textContent = task.category; // пустая — скрыта через CSS
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
   node.querySelector('.task__desc').textContent = task.description;
@@ -185,6 +208,7 @@ function renderTask(task) {
 
 function render() {
   renderProjects();
+  renderCategoryFilter(); // до renderStats: может сбросить фильтр категории
   renderStats();
   const items = visibleTasks();
   listEl.replaceChildren(...items.map(renderTask));
@@ -200,8 +224,9 @@ function render() {
   }
 
   // Подсказки исполнителей в форме — из уже существующих задач.
-  const names = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  $('#assignees').replaceChildren(...names.map((n) => new Option(n)));
+  $('#assignees').replaceChildren(...uniqueValues('assignee').map((n) => new Option(n)));
+  // TT-15: так же — подсказки категорий.
+  $('#categories').replaceChildren(...uniqueValues('category').map((n) => new Option(n)));
 }
 
 // ---------- Уведомления ----------
@@ -227,6 +252,8 @@ function openDialog(task) {
   form.elements.project.value = task?.project ?? (project === 'all' ? 'ПМ' : project);
   // Этап новой задачи — из фильтра, если он выбран, иначе «Бэклог».
   form.elements.stage.value = task?.stage ?? (stage === 'all' ? 'Бэклог' : stage);
+  // Категория новой задачи — из фильтра, если он выбран.
+  form.elements.category.value = task?.category ?? (category === 'all' ? '' : category);
   form.elements.title.value = task?.title ?? '';
   form.elements.description.value = task?.description ?? '';
   form.elements.assignee.value = task?.assignee ?? '';
@@ -264,6 +291,7 @@ form.addEventListener('submit', async (e) => {
   const payload = {
     project: form.elements.project.value,
     stage: form.elements.stage.value,
+    category: form.elements.category.value,
     title,
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,
@@ -346,6 +374,11 @@ projectTabsEl.addEventListener('click', (e) => {
 
 stageFilterEl.addEventListener('change', () => {
   stage = stageFilterEl.value;
+  render();
+});
+
+categoryFilterEl.addEventListener('change', () => {
+  category = categoryFilterEl.value;
   render();
 });
 

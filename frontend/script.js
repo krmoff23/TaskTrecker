@@ -37,7 +37,12 @@ function byPriority(a, b) {
     || (b.id - a.id);
 }
 
-const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
+// TT-18: платим в USDT. Intl.NumberFormat знает только валюты ISO 4217 (EUR, USD…),
+// а USDT туда не входит: currency: 'USDT' дал бы RangeError. Поэтому Intl форматирует
+// только число (пробелы между тысячами, запятая), а код валюты дописываем сами.
+const DEFAULT_CURRENCY = 'USDT';
+const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const formatMoney = (amount, currency = DEFAULT_CURRENCY) => `${number.format(amount)} ${currency}`;
 
 // ---------- API ----------
 async function request(path, options = {}) {
@@ -165,7 +170,7 @@ function renderStats() {
 
   statsEl.replaceChildren(
     ...STATUSES.map((s) => statCard(s.label, counts[s.value], s.value)),
-    statCard('Бюджет открытых задач', money.format(openSum), null, 'stat--sum'),
+    statCard('Бюджет открытых задач', formatMoney(openSum), null, 'stat--sum'),
   );
 
   filtersEl.replaceChildren(
@@ -243,7 +248,7 @@ function renderTask(task) {
   assignee.classList.toggle('is-empty', !task.assignee);
   assignee.title = task.assignee;
 
-  node.querySelector('.task__price').textContent = money.format(task.price);
+  node.querySelector('.task__price').textContent = formatMoney(task.price, task.currency);
 
   const spEl = node.querySelector('.task__sp');
   spEl.textContent = formatSp(task.complexity);

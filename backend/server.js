@@ -16,6 +16,7 @@ const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBook
 const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог']; // TT-14
 const STORY_POINTS = [1, 2, 3, 5, 8, 13]; // TT-16: числа Фибоначчи
 const PRIORITIES = ['critical', 'high', 'normal', 'low']; // TT-17: от самой важной к наименее
+const CURRENCIES = ['USDT']; // TT-18: понадобится другая валюта — допишите её сюда
 
 // TT-17: витрина — сначала критичные, внутри одной важности дороже выше, потом новее.
 // array_position даёт номер важности в списке PRIORITIES (1 — critical), по нему и сортируем.
@@ -126,6 +127,10 @@ function validateTask(body, partial) {
   if ('priority' in body) {
     if (!PRIORITIES.includes(body.priority)) return { error: `Важность должна быть одной из: ${PRIORITIES.join(', ')}` };
     data.priority = body.priority;
+  }
+  if ('currency' in body) {
+    if (!CURRENCIES.includes(body.currency)) return { error: `Валюта должна быть одной из: ${CURRENCIES.join(', ')}` };
+    data.currency = body.currency;
   }
 
   if (partial && Object.keys(data).length === 0) return { error: 'Нет полей для изменения' };

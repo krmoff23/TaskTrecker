@@ -1,0 +1,23 @@
+# HTTPS на сервере: Caddy принимает запросы на 80/443 и передаёт их контейнеру frontend.
+# Подключается к основному файлу через COMPOSE_FILE в .env (см. README, раздел «HTTPS»),
+# поэтому все обычные команды docker compose работают как раньше.
+# Локально этот файл не нужен: трекер открывается на http://localhost:8080.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Укажите SITE_ADDRESS в .env, например tasks.89-125-58-64.sslip.io}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data     # сертификаты: переживают перезапуск, Let's Encrypt не просим заново
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

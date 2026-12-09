@@ -141,6 +141,37 @@ docker compose exec backend node users.js list
 
 Пароль печатается один раз — передайте его человеку лично. В базе хранится только хеш.
 
+## HTTPS
+
+На сервере перед трекером стоит Caddy (`docker-compose.https.yml`): он сам получает сертификат
+Let's Encrypt и открывает трекер по `https://tasks.89-125-58-64.sslip.io`. Без HTTPS пароли
+при входе шли бы по сети открытым текстом. Включается строками в `.env` на сервере:
+
+```sh
+COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+SITE_ADDRESS=tasks.89-125-58-64.sslip.io
+APP_PORT=127.0.0.1:8085
+```
+
+Caddy занимает порты 80 и 443 — на сервере их не должен занимать никто другой.
+`APP_PORT=127.0.0.1:8085` закрывает старый адрес `http://…:8085` снаружи.
+
+## Резервные копии
+
+`scripts/backup.sh` сохраняет всю базу (задачи, пользователи, история) в `backups/` и удаляет
+копии старше 14 дней. Включить раз в сутки, в 03:00 (на сервере, путь — к папке трекера):
+
+```sh
+echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktracker-backup.log 2>&1' > /etc/cron.d/tasktracker-backup
+```
+
+Сделать копию вручную: `sh scripts/backup.sh`.
+Восстановить (текущие данные заменятся копией): `sh scripts/restore.sh backups/tasktracker-<дата>.sql.gz`.
+
+Копии лежат на том же сервере: они спасают от ошибки или сломанного тома Docker, но не от
+потери сервера. Время от времени скачивайте свежую копию к себе:
+`scp root@89.125.58.64:TaskTrecker/backups/<файл> .`
+
 ## Деплой на сервер
 
 1. Подключитесь к серверу и скачайте проект:

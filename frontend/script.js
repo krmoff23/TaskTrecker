@@ -70,6 +70,9 @@ const api = {
   // История и комментарии
   events: (id) => request(`/tasks/${id}/events`),
   comment: (id, body) => request(`/tasks/${id}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
+  take: (id) => request(`/tasks/${id}/take`, { method: 'POST' }),
+  changePassword: (current, password) =>
+    request('/me/password', { method: 'POST', body: JSON.stringify({ current, password }) }),
 };
 
 // ---------- Состояние ----------
@@ -82,6 +85,45 @@ let priority = 'all'; // фильтр важности (TT-17)
 let query = '';
 let editingId = null;
 let me = null; // вошедший пользователь или null (тогда только просмотр)
+let mine = false; // «Мои задачи»: исполнитель — вошедший пользователь
+let sort = 'priority'; // 'priority' — по важности, 'due' — по сроку
+
+// ---------- Срок ----------
+// Даты срока — строки «ГГГГ-ММ-ДД». Сравниваем их как строки: для такого формата это верно.
+const pad = (n) => String(n).padStart(2, '0');
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+// new Date(год, месяц, день) — полночь по местному времени, без сдвига часового пояса.
+const parseDay = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
+const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' });
+
+// Текст и состояние метки срока: overdue — просрочено, soon — 2 дня и меньше.
+function dueInfo(task) {
+  if (!task.due_date) return null;
+  const days = Math.round((parseDay(task.due_date) - parseDay(todayStr())) / 86400000);
+  const date = shortDate.format(parseDay(task.due_date));
+  if (task.status === 'done') return { state: 'done', text: `срок ${date}` };
+  if (days < 0) return { state: 'overdue', text: `просрочено · ${date}` };
+  if (days === 0) return { state: 'soon', text: 'срок сегодня' };
+  if (days === 1) return { state: 'soon', text: 'срок завтра' };
+  return { state: days <= 2 ? 'soon' : 'ok', text: `до ${date}` };
+}
+
+// Сортировка «По сроку»: ближайшие сроки сверху, задачи без срока — в конце.
+function byDue(a, b) {
+  const ad = a.due_date || '9999-12-31';
+  const bd = b.due_date || '9999-12-31';
+  return ad < bd ? -1 : ad > bd ? 1 : byPriority(a, b);
+}
+
+// «Мои»: имя исполнителя совпадает с именем вошедшего (без учёта регистра).
+const isMine = (t) => Boolean(me) && t.assignee.trim().toLowerCase() === me.name.trim().toLowerCase();
 
 // ---------- Элементы ----------
 const $ = (sel) => document.querySelector(sel);
@@ -149,6 +191,7 @@ function visibleTasks() {
       if (!isReady(t)) return false;
     } else if (filter !== 'all' && t.status !== filter) return false;
     if (priority !== 'all' && t.priority !== priority) return false;
+    if (mine && me && !isMine(t)) return false;
     if (!q) return true;
     return t.title.toLowerCase().includes(q) || t.assignee.toLowerCase().includes(q);
   });
@@ -255,7 +298,15 @@ function renderTask(task) {
   node.querySelector('.task__category').textContent = task.category; // пустая — скрыта через CSS
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
-  node.querySelector('.task__desc').textContent = task.description;
+  node.querySelector('.task__desc').textContent = markdownToPlain(task.description);
+
+  const due = dueInfo(task);
+  const dueEl = node.querySelector('.task__due');
+  dueEl.hidden = !due;
+  if (due) {
+    dueEl.textContent = due.text;
+    dueEl.dataset.state = due.state; // по нему CSS выбирает цвет
+  }
   // Блокеры: «Ждёт: …» — незавершённые зависимости, иначе «Зависимости готовы». Пустая строка — CSS прячет абзац.
   const depsEl = node.querySelector('.task__deps');
   depsEl.textContent = depsText(task);
@@ -282,7 +333,24 @@ function renderTask(task) {
   select.disabled = !me;
   node.querySelector('[data-action="edit"]').hidden = !me;
   node.querySelector('[data-action="delete"]').hidden = !me?.is_admin;
+  node.querySelector('[data-action="take"]').hidden = !canTake(task);
   return node;
+}
+
+// «Взять» можно задачу без исполнителя, которая ещё не готова.
+const canTake = (t) => Boolean(me) && !t.assignee && t.status !== 'done';
+
+async function takeTask(task) {
+  try {
+    await api.take(task.id);
+    await refresh();
+    toast(`Задача ваша: ${task.title}`);
+    const updated = tasks.find((t) => t.id === task.id);
+    if (viewingId === task.id && updated) openView(updated);
+  } catch (err) {
+    toast(err.message, true);
+    await refresh().catch(() => {});
+  }
 }
 
 // Текст строки про зависимости на карточке.
@@ -303,7 +371,10 @@ function render() {
   renderCategoryFilter(); // до renderStats: может сбросить фильтр категории
   renderStats();
   renderPriorityFilters();
-  const items = visibleTasks().sort(byPriority); // TT-17: витрина по важности
+  const items = visibleTasks().sort(sort === 'due' ? byDue : byPriority); // TT-17: по умолчанию — по важности
+  $('#mineBtn').hidden = !me;
+  $('#mineBtn').setAttribute('aria-pressed', String(mine && Boolean(me)));
+  writeUrl();
   listEl.replaceChildren(...items.map(renderTask));
   loadingEl.hidden = true;
 
@@ -356,6 +427,7 @@ function openDialog(task) {
   // Важность новой задачи — из фильтра, если он выбран, иначе «Обычная».
   form.elements.priority.value = task?.priority ?? (priority === 'all' ? 'normal' : priority);
   form.elements.status.value = task?.status ?? 'new';
+  form.elements.due_date.value = task?.due_date ?? '';
 
   dialog.showModal();
   form.elements.title.focus();
@@ -390,6 +462,7 @@ form.addEventListener('submit', async (e) => {
     stage: form.elements.stage.value,
     category: form.elements.category.value,
     depends_on: form.elements.depends_on.value,
+    due_date: form.elements.due_date.value, // '' — без срока
     title,
     description: form.elements.description.value,
     assignee: form.elements.assignee.value,
@@ -449,6 +522,7 @@ function openView(task) {
     ['Цена', formatMoney(task.price, task.currency)],
     ['Сложность', formatSp(task.complexity)],
     ['Категория', task.category || '—'],
+    ['Срок', task.due_date ? `${fullDate.format(parseDay(task.due_date))}${dueInfo(task).state === 'overdue' ? ' · просрочено' : ''}` : '—'],
     ['Зависит от', task.depends_on || '—'],
     ['Создана', dateTime.format(new Date(task.created_at))],
     ['Изменена', dateTime.format(new Date(task.updated_at))],
@@ -465,11 +539,16 @@ function openView(task) {
   }));
 
   const desc = $('#viewDesc');
-  desc.textContent = task.description || 'Описания нет';
+  if (task.description) desc.replaceChildren(renderMarkdown(task.description));
+  else desc.textContent = 'Описания нет';
   desc.classList.toggle('is-empty', !task.description);
+  desc.classList.add('md');
 
   renderLinks(task);
   $('#viewEditBtn').hidden = !me;
+  $('#viewTakeBtn').hidden = !canTake(task);
+  // Адрес страницы указывает на задачу: его можно скопировать и отправить
+  history.replaceState(null, '', `${location.pathname}${location.search}#${encodeURIComponent(taskAnchor(task))}`);
   $('#commentForm').hidden = !me;
   $('#commentHint').hidden = Boolean(me);
   $('#commentForm').elements.body.value = '';
@@ -480,8 +559,83 @@ function openView(task) {
 
 function closeView() {
   viewDialog.close();
-  viewingId = null;
 }
+
+// Закрытие любым способом (крестик, Esc, клик мимо) — убираем задачу из адреса.
+viewDialog.addEventListener('close', () => {
+  viewingId = null;
+  if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
+});
+
+// ---------- Ссылки на задачи и фильтры в адресе ----------
+// Задача в адресе: #ПМ-99 (ключ из названия) или #49 (номер), если ключа нет.
+const taskAnchor = (task) => task.code || String(task.id);
+
+function findByAnchor(hash) {
+  let anchor;
+  try {
+    anchor = decodeURIComponent(hash.replace(/^#/, '')).trim();
+  } catch {
+    return null;
+  }
+  if (!anchor) return null;
+  if (/^\d+$/.test(anchor)) return tasks.find((t) => t.id === Number(anchor)) || null;
+  return tasks.find((t) => t.code === anchor.toUpperCase()) || null;
+}
+
+function openFromHash() {
+  const task = findByAnchor(location.hash);
+  if (task) openView(task);
+  else if (viewDialog.open && !location.hash) closeView();
+}
+window.addEventListener('hashchange', openFromHash);
+
+// Фильтры хранятся в адресе (?project=ПМ&status=ready…): ссылкой можно поделиться,
+// а после обновления страницы фильтры остаются. Значения по умолчанию в адрес не пишем.
+function writeUrl() {
+  const params = new URLSearchParams();
+  if (project !== 'all') params.set('project', project);
+  if (stage !== 'all') params.set('stage', stage);
+  if (category !== 'all') params.set('category', category);
+  if (priority !== 'all') params.set('priority', priority);
+  if (filter !== 'all') params.set('status', filter);
+  if (query.trim()) params.set('q', query.trim());
+  if (mine) params.set('mine', '1');
+  if (sort !== 'priority') params.set('sort', sort);
+  const search = params.toString() ? `?${params}` : '';
+  if (search !== location.search) history.replaceState(null, '', `${location.pathname}${search}${location.hash}`);
+}
+
+function readUrl() {
+  const params = new URLSearchParams(location.search);
+  const pick = (name, allowed) => (allowed.includes(params.get(name)) ? params.get(name) : 'all');
+  project = pick('project', PROJECTS.map((p) => p.value));
+  stage = pick('stage', STAGES);
+  priority = pick('priority', PRIORITIES.map((p) => p.value));
+  filter = pick('status', [...STATUSES.map((st) => st.value), 'ready']);
+  category = params.get('category') || 'all'; // несуществующую категорию сбросит renderCategoryFilter
+  query = params.get('q') || '';
+  mine = params.get('mine') === '1';
+  sort = params.get('sort') === 'due' ? 'due' : 'priority';
+  $('#search').value = query;
+  stageFilterEl.value = stage;
+  $('#sortSelect').value = sort;
+}
+
+$('#viewLinkBtn').addEventListener('click', async () => {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Ссылка скопирована');
+  } catch {
+    prompt('Скопируйте ссылку на задачу', url); // буфер обмена недоступен (например, без HTTPS)
+  }
+});
+
+$('#viewTakeBtn').addEventListener('click', () => {
+  const task = tasks.find((t) => t.id === viewingId);
+  if (task) takeTask(task);
+});
 
 // ---------- Связи (блокеры) в окне задачи ----------
 function linkItem(link) {
@@ -536,6 +690,7 @@ const FIELD_LABEL = {
   title: 'Название', description: 'Описание', price: 'Цена', assignee: 'Исполнитель',
   status: 'Статус', project: 'Проект', stage: 'Этап', category: 'Категория',
   complexity: 'Сложность', priority: 'Важность', depends_on: 'Зависит от', currency: 'Валюта',
+  due_date: 'Срок',
 };
 
 // Значение поля так, как его показывает интерфейс: «review» → «На проверке».
@@ -545,6 +700,7 @@ function fieldValue(field, value) {
   if (field === 'priority') return PRIORITY_LABEL[value] || value;
   if (field === 'complexity') return formatSp(Number(value));
   if (field === 'price') return formatMoney(Number(value));
+  if (field === 'due_date') return fullDate.format(parseDay(value));
   return value;
 }
 
@@ -567,7 +723,13 @@ function renderEvent(ev) {
   meta.append(author, ` · ${dateTime.format(new Date(ev.created_at))}`);
   const body = document.createElement('div');
   body.className = 'event__body';
-  body.textContent = eventText(ev);
+  // Комментарии — с Markdown, изменения полей — простым текстом.
+  if (ev.kind === 'comment') {
+    body.classList.add('md');
+    body.append(renderMarkdown(ev.body));
+  } else {
+    body.textContent = eventText(ev);
+  }
   li.append(meta, body);
   return li;
 }
@@ -637,6 +799,7 @@ listEl.addEventListener('click', async (e) => {
   if (!task) return;
 
   if (btn.dataset.action === 'edit') return openDialog(task);
+  if (btn.dataset.action === 'take') return takeTask(task);
 
   if (btn.dataset.action === 'delete') {
     if (!confirm(`Удалить задачу «${task.title}»?`)) return;
@@ -709,6 +872,36 @@ $('#search').addEventListener('input', (e) => {
   query = e.target.value;
   render();
 });
+
+$('#mineBtn').addEventListener('click', () => {
+  mine = !mine;
+  render();
+});
+
+$('#sortSelect').addEventListener('change', (e) => {
+  sort = e.target.value;
+  render();
+});
+
+// ---------- Тема ----------
+// Выбор хранится в браузере. Пока человек не выбрал сам, тема как в системе (ставится в <head>).
+function renderThemeBtn() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const label = dark ? 'Светлая тема' : 'Тёмная тема';
+  $('#themeBtn').title = label;
+  $('#themeBtn').setAttribute('aria-label', label);
+  $('#themeBtn').setAttribute('aria-pressed', String(dark));
+}
+
+$('#themeBtn').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('tt-theme', next);
+  } catch { /* приватный режим — тема просто не запомнится */ }
+  renderThemeBtn();
+});
+renderThemeBtn();
 
 // ---------- Вход ----------
 const loginDialog = $('#loginDialog');
@@ -784,6 +977,49 @@ $('#logoutBtn').addEventListener('click', async () => {
   }
 });
 
+// ---------- Аккаунт: смена пароля ----------
+const accountDialog = $('#accountDialog');
+const passwordForm = $('#passwordForm');
+const passwordError = $('#passwordError');
+
+function showPasswordError(message) {
+  passwordError.textContent = message;
+  passwordError.hidden = false;
+}
+
+$('#userName').addEventListener('click', () => {
+  if (!me) return;
+  passwordForm.reset();
+  passwordError.hidden = true;
+  passwordForm.elements.username.value = me.login; // подсказка менеджеру паролей
+  $('#accountInfo').textContent = `${me.name} · логин ${me.login}${me.is_admin ? ' · администратор' : ''}`;
+  accountDialog.showModal();
+  passwordForm.elements.current.focus();
+});
+
+const closeAccount = () => accountDialog.close();
+$('#closeAccount').addEventListener('click', closeAccount);
+$('#cancelAccount').addEventListener('click', closeAccount);
+accountDialog.addEventListener('click', (e) => { if (e.target === accountDialog) closeAccount(); });
+
+passwordForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { current, password, repeat } = passwordForm.elements;
+  if (!current.value) return showPasswordError('Введите текущий пароль');
+  if (password.value.length < 10) return showPasswordError('Новый пароль — не короче 10 символов');
+  if (password.value !== repeat.value) return showPasswordError('Новые пароли не совпадают');
+  $('#passwordSubmit').disabled = true;
+  try {
+    await api.changePassword(current.value, password.value);
+    closeAccount();
+    toast('Пароль изменён. На других устройствах нужно войти заново');
+  } catch (err) {
+    showPasswordError(err.message);
+  } finally {
+    $('#passwordSubmit').disabled = false;
+  }
+});
+
 // ---------- Старт ----------
 // Перезагрузить задачи со связями после изменений.
 async function refresh() {
@@ -796,8 +1032,10 @@ async function load() {
     const [session, list] = await Promise.all([api.me(), api.list()]);
     me = session.user;
     tasks = list;
+    readUrl();
     renderAuth();
     render();
+    openFromHash(); // ссылка вида …/#ПМ-99 сразу открывает задачу
   } catch (err) {
     loadingEl.textContent = `Не удалось загрузить задачи: ${err.message}`;
   }

@@ -2,6 +2,7 @@ const express = require('express');
 const { pool } = require('./db');
 const auth = require('./auth');
 const { withDependencies } = require('./deps');
+const notify = require('./notify');
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -50,7 +51,8 @@ async function initDb(retries = 20) {
           ADD COLUMN IF NOT EXISTS priority   TEXT    NOT NULL DEFAULT 'normal'
             CHECK (priority IN ('critical', 'high', 'normal', 'low')),
           ADD COLUMN IF NOT EXISTS currency   TEXT    NOT NULL DEFAULT 'USDT',
-          ADD COLUMN IF NOT EXISTS depends_on TEXT    NOT NULL DEFAULT ''
+          ADD COLUMN IF NOT EXISTS depends_on TEXT    NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS due_date   DATE
       `);
 
       // Вход: пользователи и их сессии. Пароль хранится только как хеш (см. auth.js).
@@ -186,6 +188,19 @@ function validateTask(body, partial) {
     if (body.depends_on.length > 500) return { error: '«Зависит от» длиннее 500 символов' };
     data.depends_on = body.depends_on.trim();
   }
+  // Срок: null или '' — без срока, иначе дата «ГГГГ-ММ-ДД» (так её присылает <input type="date">).
+  if ('due_date' in body) {
+    if (body.due_date === null || body.due_date === '') {
+      data.due_date = null;
+    } else {
+      // Сверяем дату с самой собой после разбора: так отсекаются «2026-02-30» и «2026-13-01».
+      const parsed = typeof body.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.due_date)
+        && new Date(`${body.due_date}T00:00:00Z`);
+      const ok = parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(body.due_date);
+      if (!ok) return { error: 'Срок должен быть датой в формате ГГГГ-ММ-ДД' };
+      data.due_date = body.due_date;
+    }
+  }
   if ('currency' in body) {
     if (!CURRENCIES.includes(body.currency)) return { error: `Валюта должна быть одной из: ${CURRENCIES.join(', ')}` };
     data.currency = body.currency;
@@ -212,7 +227,7 @@ async function decorate(rows) {
 // ---------- История ----------
 // Поля, изменения которых записываются в историю.
 const TRACKED = ['title', 'description', 'price', 'assignee', 'status', 'project', 'stage',
-  'category', 'complexity', 'priority', 'depends_on', 'currency'];
+  'category', 'complexity', 'priority', 'depends_on', 'currency', 'due_date'];
 const asText = (value) => (value == null ? '' : String(value));
 // Цена из базы приходит строкой «40.00», из формы — числом 40: сравниваем как числа.
 const sameValue = (field, a, b) => (field === 'price' ? Number(a) === Number(b) : asText(a) === asText(b));
@@ -276,6 +291,30 @@ app.post('/api/logout', async (req, res, next) => {
 });
 
 app.get('/api/me', (req, res) => res.json({ user: req.user ? publicUser(req.user) : null }));
+
+// Смена своего пароля. Нужен текущий пароль: так чужой человек за открытым ноутбуком его не сменит.
+app.post('/api/me/password', requireUser, async (req, res, next) => {
+  const ip = clientIp(req);
+  if (auth.loginLocked(ip)) {
+    return res.status(429).json({ error: 'Слишком много попыток. Попробуйте через 15 минут' });
+  }
+  const current = typeof req.body?.current === 'string' ? req.body.current : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (password.length < 10) return res.status(400).json({ error: 'Новый пароль — не короче 10 символов' });
+  if (password.length > 200) return res.status(400).json({ error: 'Новый пароль слишком длинный' });
+  try {
+    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!rows.length || !(await auth.verifyPassword(current, rows[0].password_hash))) {
+      auth.loginFailed(ip);
+      return res.status(400).json({ error: 'Текущий пароль неверный' });
+    }
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await auth.hashPassword(password), req.user.id]);
+    await auth.destroyOtherSessions(pool, req, req.user.id);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.get('/api/health', async (req, res, next) => {
   try {
@@ -354,6 +393,36 @@ function addEvent(client, taskId, user, event) {
   );
 }
 
+// Читает задачу и блокирует её до конца транзакции (FOR UPDATE):
+// пока мы сравниваем и сохраняем, никто другой эту задачу не изменит.
+async function lockTask(client, id) {
+  const { rows } = await client.query('SELECT * FROM tasks WHERE id = $1 FOR UPDATE', [id]);
+  return rows[0] || null;
+}
+
+// Сохраняет изменённые поля и пишет каждое изменение в историю. Возвращает задачу после изменения.
+async function applyChanges(client, old, data, user) {
+  // Сохраняем и пишем в историю только то, что действительно поменялось.
+  const fields = Object.keys(data).filter((f) => !sameValue(f, old[f], data[f]));
+  if (!fields.length) return old;
+
+  // Имена колонок берутся только из проверенного объекта data, значения идут параметрами.
+  const sets = fields.map((field, i) => `${field} = $${i + 1}`);
+  sets.push('updated_at = now()');
+  const { rows } = await client.query(
+    `UPDATE tasks SET ${sets.join(', ')} WHERE id = $${fields.length + 1} RETURNING *`,
+    [...fields.map((f) => data[f]), old.id],
+  );
+  for (const field of fields) {
+    if (!TRACKED.includes(field)) continue;
+    const [before, after] = field === 'price'
+      ? [priceText(old[field]), priceText(data[field])]
+      : [asText(old[field]), asText(data[field])];
+    await addEvent(client, old.id, user, { kind: 'changed', field, old: before, new: after });
+  }
+  return rows[0];
+}
+
 // Выполняет work(client) в транзакции: BEGIN … COMMIT, при ошибке — ROLLBACK.
 async function inTransaction(work) {
   const client = await pool.connect();
@@ -386,6 +455,7 @@ app.post('/api/tasks', requireUser, async (req, res, next) => {
       await addEvent(client, rows[0].id, req.user, { kind: 'created' });
       return rows[0];
     });
+    notify.created(task, req.user);
     res.status(201).json((await decorate([task]))[0]);
   } catch (err) {
     next(err);
@@ -399,34 +469,37 @@ app.patch('/api/tasks/:id', requireUser, async (req, res, next) => {
   if (error) return res.status(400).json({ error });
 
   try {
-    const task = await inTransaction(async (client) => {
-      // FOR UPDATE: пока мы сравниваем и сохраняем, никто другой эту задачу не изменит.
-      const current = await client.query('SELECT * FROM tasks WHERE id = $1 FOR UPDATE', [id]);
-      if (!current.rows.length) return null;
-      const old = current.rows[0];
-
-      // Сохраняем и пишем в историю только то, что действительно поменялось.
-      const fields = Object.keys(data).filter((f) => !sameValue(f, old[f], data[f]));
-      if (!fields.length) return old;
-
-      // Имена колонок берутся только из проверенного объекта data, значения идут параметрами.
-      const sets = fields.map((field, i) => `${field} = $${i + 1}`);
-      sets.push('updated_at = now()');
-      const { rows } = await client.query(
-        `UPDATE tasks SET ${sets.join(', ')} WHERE id = $${fields.length + 1} RETURNING *`,
-        [...fields.map((f) => data[f]), id],
-      );
-      for (const field of fields) {
-        if (!TRACKED.includes(field)) continue;
-        const [before, after] = field === 'price'
-          ? [priceText(old[field]), priceText(data[field])]
-          : [asText(old[field]), asText(data[field])];
-        await addEvent(client, id, req.user, { kind: 'changed', field, old: before, new: after });
-      }
-      return rows[0];
+    const result = await inTransaction(async (client) => {
+      const old = await lockTask(client, id);
+      return old && { old, task: await applyChanges(client, old, data, req.user) };
     });
-    if (!task) return res.status(404).json({ error: 'Задача не найдена' });
-    res.json((await decorate([task]))[0]);
+    if (!result) return res.status(404).json({ error: 'Задача не найдена' });
+    notify.changes(result.old, result.task, req.user);
+    res.json((await decorate([result.task]))[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// «Взять задачу»: исполнителем становится вошедший, «Новая» переходит в «В работе».
+// Отдельный запрос, а не PATCH: если двое нажмут одновременно, задачу получит один, второй увидит ошибку.
+app.post('/api/tasks/:id/take', requireUser, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  try {
+    const result = await inTransaction(async (client) => {
+      const old = await lockTask(client, id);
+      if (!old) return { status: 404, error: 'Задача не найдена' };
+      if (old.assignee && old.assignee !== req.user.name) {
+        return { status: 409, error: `Задачу уже взял(а) ${old.assignee}` };
+      }
+      const data = { assignee: req.user.name };
+      if (old.status === 'new') data.status = 'in_progress';
+      return { old, task: await applyChanges(client, old, data, req.user) };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    notify.changes(result.old, result.task, req.user);
+    res.json((await decorate([result.task]))[0]);
   } catch (err) {
     next(err);
   }
@@ -457,9 +530,10 @@ app.post('/api/tasks/:id/comments', requireUser, async (req, res, next) => {
   if (!body) return res.status(400).json({ error: 'Комментарий пустой' });
   if (body.length > 2000) return res.status(400).json({ error: 'Комментарий длиннее 2000 символов' });
   try {
-    const task = await pool.query('SELECT 1 FROM tasks WHERE id = $1', [id]);
+    const task = await pool.query('SELECT id, title FROM tasks WHERE id = $1', [id]);
     if (!task.rowCount) return res.status(404).json({ error: 'Задача не найдена' });
     const { rows } = await addEvent(pool, id, req.user, { kind: 'comment', body });
+    notify.comment(task.rows[0], body, req.user);
     const { id: eventId, kind, field, old_value, new_value, author, created_at } = rows[0];
     res.status(201).json({ id: eventId, kind, field, old_value, new_value, body: rows[0].body, author, created_at });
   } catch (err) {
@@ -489,7 +563,10 @@ app.use((err, req, res, next) => {
 });
 
 initDb()
-  .then(() => app.listen(PORT, () => console.log(`Backend слушает порт ${PORT}`)))
+  .then(() => app.listen(PORT, () => {
+    console.log(`Backend слушает порт ${PORT}`);
+    console.log(notify.enabled ? 'Уведомления в Telegram включены' : 'Уведомления в Telegram выключены');
+  }))
   .catch((err) => {
     console.error('Не удалось подключиться к базе:', err);
     process.exit(1);

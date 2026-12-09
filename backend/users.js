@@ -4,6 +4,8 @@
 //   docker compose exec backend node users.js add <логин> <Имя> [--admin]
 //   docker compose exec backend node users.js password <логин>
 //   docker compose exec backend node users.js remove <логин>
+//   docker compose exec backend node users.js rename <логин> <Новое имя>
+//   docker compose exec backend node users.js admin <логин>     (unadmin — снять права)
 //
 // add и password придумывают случайный пароль и печатают его один раз —
 // передайте его человеку лично, в базе он хранится только как хеш.
@@ -62,8 +64,28 @@ async function main(command, args) {
       console.log(`Удалён ${login.toLowerCase()}. Его записи в истории задач остались.`);
       return;
     }
+    // Имя должно совпадать с тем, как человек записан исполнителем в задачах:
+    // по нему работают фильтр «Мои» и кнопка «Взять».
+    case 'rename': {
+      const [login, ...nameParts] = args;
+      const name = nameParts.join(' ').trim();
+      if (!login || !name) throw new Error('Нужно: rename <логин> <Новое имя>');
+      const { rowCount } = await pool.query('UPDATE users SET name = $1 WHERE login = $2', [name, login.toLowerCase()]);
+      if (!rowCount) throw new Error(`Нет пользователя ${login}`);
+      console.log(`${login.toLowerCase()} теперь «${name}»`);
+      return;
+    }
+    case 'admin':
+    case 'unadmin': {
+      const [login] = args;
+      if (!login) throw new Error(`Нужно: ${command} <логин>`);
+      const { rowCount } = await pool.query('UPDATE users SET is_admin = $1 WHERE login = $2', [command === 'admin', login.toLowerCase()]);
+      if (!rowCount) throw new Error(`Нет пользователя ${login}`);
+      console.log(`${login.toLowerCase()}: ${command === 'admin' ? 'теперь администратор' : 'больше не администратор'}`);
+      return;
+    }
     default:
-      console.log('Команды: list | add <логин> <Имя> [--admin] | password <логин> | remove <логин>');
+      console.log('Команды: list | add <логин> <Имя> [--admin] | password <логин> | remove <логин> | rename <логин> <Имя> | admin <логин> | unadmin <логин>');
   }
 }
 

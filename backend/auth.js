@@ -106,7 +106,14 @@ function loginFailed(ip) {
 
 const loginSucceeded = (ip) => fails.delete(ip);
 
+// После смены пароля закрываем все остальные входы пользователя, текущий оставляем.
+async function destroyOtherSessions(pool, req, userId) {
+  const token = readCookie(req, SESSION_COOKIE) || '';
+  await pool.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [userId, sha256(token)]);
+}
+
 module.exports = {
+  destroyOtherSessions,
   hashPassword,
   verifyPassword,
   generatePassword,

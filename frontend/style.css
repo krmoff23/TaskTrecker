@@ -315,7 +315,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .stat--sum { grid-column: span 3; }
   .task { grid-template-columns: minmax(0, 1fr) auto; }
   .task__meta { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .task__actions { grid-column: 2; grid-row: 1; align-self: start; }
+  .task__actions { grid-column: 2; grid-row: 1; align-self: start; min-width: 0; }
 }
 
 @media (max-width: 560px) {
@@ -337,7 +337,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- Вход ---------- */
 .topbar__actions { display: flex; align-items: center; gap: 8px; }
-.user-name { font-size: 14px; font-weight: 700; color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-name {
+  font-size: 14px; font-weight: 700; color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 6px 10px; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+}
+.user-name:hover { background: var(--surface-2); color: var(--text); }
 .modal--small { max-width: 400px; }
 .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
 [hidden] { display: none !important; }
@@ -374,5 +378,75 @@ button.link:hover { background: var(--surface-2); }
 .comment-form textarea { min-height: 44px; }
 @media (max-width: 560px) {
   .comment-form { grid-template-columns: 1fr; }
-  .user-name { display: none !important; }
+  .user-name { max-width: 90px; }
 }
+
+/* ---------- Взять задачу, Мои, сортировка ---------- */
+.btn--small { height: 32px; padding: 0 12px; font-size: 13px; }
+.take-btn { background: var(--accent-soft); color: var(--accent); }
+.take-btn:hover { background: var(--accent); color: #fff; }
+.chip--toggle[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.sort-filter { margin-left: 0; }
+.modal__left { margin-right: auto; }
+
+/* ---------- Срок ---------- */
+.task__due {
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap;
+  background: var(--surface-2); color: var(--muted);
+}
+.task__due[data-state="soon"] { background: var(--st-progress-bg); color: var(--st-progress); }
+.task__due[data-state="overdue"] { background: var(--danger-soft); color: var(--danger); }
+.field__hint { font-size: 12px; color: var(--muted); }
+
+/* ---------- Markdown в описании и комментариях ---------- */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md h4 { margin: 0 0 8px; }
+.md ul, .md ol { padding-left: 22px; }
+.md h4 { font-size: 15px; }
+.md a { color: var(--accent); overflow-wrap: anywhere; }
+.md code { padding: 1px 5px; border-radius: 6px; background: var(--surface-2); font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
+.md pre { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); overflow-x: auto; white-space: pre; }
+.md pre code { padding: 0; background: none; }
+.event__body.md { white-space: normal; }
+
+/* ---------- Тёмная тема ---------- */
+/* Цвета заданы переменными, поэтому для тёмной темы достаточно поменять их значения. */
+[data-theme="dark"] {
+  color-scheme: dark; /* тёмные полосы прокрутки, календарь и списки в формах */
+  --bg: #161513;
+  --surface: #201f1c;
+  --surface-2: #2b2925;
+  --text: #ece8e1;
+  --muted: #a29b8f;
+  --border: #3a3732;
+  --accent: #4fae86;
+  --accent-hover: #64c39a;
+  --accent-soft: #1f3a2f;
+  --danger: #e57361;
+  --danger-soft: #3d231f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+
+  --st-new: #9aaac2;      --st-new-bg: #262d38;
+  --st-progress: #e0a24a; --st-progress-bg: #3a2c17;
+  --st-review: #a993e0;   --st-review-bg: #2e2740;
+  --st-done: #4fae86;     --st-done-bg: #1f3a2f;
+
+  --pr-critical: #e57361; --pr-critical-bg: #3d231f;
+  --pr-high: #e0a24a;     --pr-high-bg: #3a2c17;
+  --pr-normal: #9aaac2;   --pr-normal-bg: #262d38;
+  --pr-low: #a29b8f;      --pr-low-bg: #2b2925;
+}
+/* Места, где цвет был задан напрямую: белый текст на «тёмной» плашке в тёмной теме стал бы нечитаем */
+[data-theme="dark"] .chip[aria-selected="true"] { color: var(--bg); }
+[data-theme="dark"] .chip:hover,
+[data-theme="dark"] .task:hover { border-color: #55504a; }
+[data-theme="dark"] .toast { color: var(--bg); }
+[data-theme="dark"] .btn--primary { color: #0f1a15; }
+[data-theme="dark"] .take-btn:hover { color: #0f1a15; }
+[data-theme="dark"] .modal::backdrop { background: rgba(0, 0, 0, .6); }
+[data-theme="dark"] .task[data-status="done"] .task__title { text-decoration-color: #6b655c; }
+
+/* Место под «Взять» есть у всех карточек, поэтому колонки с исполнителем и ценой не прыгают */
+.task__actions { min-width: 150px; justify-content: flex-end; align-items: center; }
+@media (max-width: 900px) { .task__actions { min-width: 0; } }

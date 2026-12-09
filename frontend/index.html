@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f5f0">
   <title>blizu · Задачи</title>
+  <!-- Тема ставится до отрисовки, чтобы страница не мигала светлой при тёмной теме -->
+  <script>
+    try {
+      const saved = localStorage.getItem('tt-theme');
+      const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    } catch { /* без localStorage — светлая тема */ }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -20,7 +28,11 @@
       </a>
       <!-- Вход: смотреть задачи можно всем, менять — только вошедшим -->
       <div class="topbar__actions">
-        <span class="user-name" id="userName" hidden></span>
+        <button class="icon-btn" id="themeBtn" type="button" title="Тёмная тема" aria-label="Тёмная тема">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        </button>
+        <!-- Имя — кнопка: открывает окно с настройками аккаунта (смена пароля) -->
+        <button class="user-name" id="userName" type="button" title="Мой аккаунт" hidden></button>
         <button class="btn btn--ghost" id="logoutBtn" type="button" hidden>Выйти</button>
         <button class="btn btn--ghost" id="loginBtn" type="button">Войти</button>
         <button class="btn btn--primary" id="addBtn" type="button" hidden>
@@ -56,6 +68,15 @@
         <span class="visually-hidden">Категория</span>
         <select id="categoryFilter"></select>
       </label>
+      <!-- «Мои» — задачи, где исполнитель — вошедший пользователь -->
+      <button class="chip chip--toggle" id="mineBtn" type="button" aria-pressed="false" hidden>Мои задачи</button>
+      <label class="stage-filter sort-filter">
+        <span class="visually-hidden">Сортировка</span>
+        <select id="sortSelect">
+          <option value="priority">По важности</option>
+          <option value="due">По сроку</option>
+        </select>
+      </label>
       <label class="search">
         <span class="visually-hidden">Поиск</span>
         <input id="search" type="search" placeholder="Поиск по названию или исполнителю" autocomplete="off">
@@ -82,6 +103,8 @@
           <span class="task__id"></span>
           <!-- Блокеры: метка видна, если задача ждёт незавершённые зависимости -->
           <span class="task__blocked" hidden>Заблокирована</span>
+          <!-- Срок: «до 12 дек.», красный — просрочено -->
+          <span class="task__due" hidden></span>
           <h2 class="task__title"></h2>
         </div>
         <p class="task__category"></p>
@@ -109,6 +132,8 @@
         </div>
       </div>
       <div class="task__actions">
+        <!-- «Взять»: видна вошедшим на задачах без исполнителя -->
+        <button class="btn btn--small take-btn" type="button" data-action="take" hidden>Взять</button>
         <button class="icon-btn" type="button" data-action="edit" title="Редактировать" aria-label="Редактировать">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
         </button>
@@ -162,6 +187,7 @@
       <label class="field">
         <span>Описание</span>
         <textarea name="description" rows="4" maxlength="5000" placeholder="Что нужно сделать и какой результат ждём"></textarea>
+        <small class="field__hint">Можно **жирный**, *курсив*, `код`, ссылки и списки со строк «- ».</small>
       </label>
 
       <div class="field-row field-row--three">
@@ -181,7 +207,7 @@
         </label>
       </div>
 
-      <div class="field-row field-row--half">
+      <div class="field-row field-row--three">
         <!-- TT-17: важность -->
         <label class="field">
           <span>Важность</span>
@@ -190,6 +216,10 @@
         <label class="field">
           <span>Статус</span>
           <select name="status"></select>
+        </label>
+        <label class="field">
+          <span>Срок</span>
+          <input name="due_date" type="date">
         </label>
       </div>
 
@@ -239,10 +269,43 @@
       </section>
 
       <div class="modal__actions">
+        <button class="btn btn--ghost modal__left" type="button" id="viewLinkBtn" title="Скопировать ссылку на задачу">Ссылка</button>
         <button class="btn btn--ghost" type="button" id="viewCloseBtn">Закрыть</button>
+        <button class="btn btn--ghost" type="button" id="viewTakeBtn" hidden>Взять</button>
         <button class="btn btn--primary" type="button" id="viewEditBtn" hidden>Редактировать</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Аккаунт: смена своего пароля -->
+  <dialog class="modal modal--small" id="accountDialog" aria-labelledby="accountTitle">
+    <form class="modal__form" id="passwordForm" novalidate>
+      <div class="modal__head">
+        <h2 id="accountTitle">Смена пароля</h2>
+        <button class="icon-btn" type="button" id="closeAccount" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="view__hint" id="accountInfo"></p>
+      <input name="username" autocomplete="username" hidden>
+      <label class="field">
+        <span>Текущий пароль</span>
+        <input name="current" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>Новый пароль, от 10 символов</span>
+        <input name="password" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <label class="field">
+        <span>Новый пароль ещё раз</span>
+        <input name="repeat" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <p class="form-error" id="passwordError" role="alert" hidden></p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" type="button" id="cancelAccount">Отмена</button>
+        <button class="btn btn--primary" type="submit" id="passwordSubmit">Сменить пароль</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Окно входа -->
@@ -273,6 +336,7 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="markdown.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

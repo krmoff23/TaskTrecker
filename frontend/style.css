@@ -334,3 +334,45 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Вход ---------- */
+.topbar__actions { display: flex; align-items: center; gap: 8px; }
+.user-name { font-size: 14px; font-weight: 700; color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal--small { max-width: 400px; }
+.link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+[hidden] { display: none !important; }
+
+/* ---------- Блокеры ---------- */
+.task__blocked {
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: var(--danger-soft); color: var(--danger);
+}
+.task__deps.is-blocked { color: var(--danger); }
+.dot--unknown { color: #c9c2b5; }
+.view__section { display: grid; gap: 8px; }
+.view__section h3 { margin: 0; font-size: 15px; }
+.view__hint { margin: 0; color: var(--muted); font-size: 14px; }
+.links { display: grid; gap: 10px; }
+.links__group { display: grid; gap: 4px; }
+.links__title { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.link {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; text-align: left;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font: inherit; font-size: 14px;
+  overflow-wrap: anywhere;
+}
+button.link { cursor: pointer; }
+button.link:hover { background: var(--surface-2); }
+
+/* ---------- История и комментарии ---------- */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
+.event { padding-left: 12px; border-left: 2px solid var(--border); font-size: 14px; }
+.event--comment { border-left-color: var(--accent); }
+.event--note { border-left: 0; padding: 0; color: var(--muted); }
+.event__meta { font-size: 12px; color: var(--muted); }
+.event__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.comment-form textarea { min-height: 44px; }
+@media (max-width: 560px) {
+  .comment-form { grid-template-columns: 1fr; }
+  .user-name { display: none !important; }
+}

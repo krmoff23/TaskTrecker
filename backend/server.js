@@ -1,15 +1,9 @@
 const express = require('express');
-const { Pool } = require('pg');
+const { pool } = require('./db');
+const auth = require('./auth');
+const { withDependencies } = require('./deps');
 
 const PORT = Number(process.env.PORT || 3000);
-
-const pool = new Pool({
-  host: process.env.DB_HOST || 'db',
-  port: Number(process.env.DB_PORT || 5432),
-  user: process.env.DB_USER || 'tasktracker',
-  password: process.env.DB_PASSWORD || 'tasktracker',
-  database: process.env.DB_NAME || 'tasktracker',
-});
 
 const STATUSES = ['new', 'in_progress', 'review', 'done'];
 const PROJECTS = ['ПМ', 'SB', 'TT']; // TT-13: ПМ — blizu, SB — SongBooks, TT — сам TaskTracker
@@ -58,6 +52,43 @@ async function initDb(retries = 20) {
           ADD COLUMN IF NOT EXISTS currency   TEXT    NOT NULL DEFAULT 'USDT',
           ADD COLUMN IF NOT EXISTS depends_on TEXT    NOT NULL DEFAULT ''
       `);
+
+      // Вход: пользователи и их сессии. Пароль хранится только как хеш (см. auth.js).
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id            SERIAL PRIMARY KEY,
+          login         TEXT        NOT NULL UNIQUE,
+          name          TEXT        NOT NULL,
+          password_hash TEXT        NOT NULL,
+          is_admin      BOOLEAN     NOT NULL DEFAULT false,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT        PRIMARY KEY,
+          user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TIMESTAMPTZ NOT NULL
+        );
+      `);
+
+      // История задачи: создание, изменение каждого поля и комментарии — в одной ленте.
+      // author — имя на момент события: если пользователя удалят, история останется понятной.
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS task_events (
+          id         SERIAL PRIMARY KEY,
+          task_id    INTEGER     NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+          user_id    INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+          author     TEXT        NOT NULL,
+          kind       TEXT        NOT NULL CHECK (kind IN ('created', 'changed', 'comment')),
+          field      TEXT,
+          old_value  TEXT,
+          new_value  TEXT,
+          body       TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS task_events_task_idx ON task_events (task_id, id);
+      `);
+
+      await createFirstAdmin();
       return;
     } catch (err) {
       if (attempt >= retries) throw err;
@@ -65,6 +96,27 @@ async function initDb(retries = 20) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }
+}
+
+// Первый администратор берётся из переменных окружения ADMIN_LOGIN, ADMIN_PASSWORD, ADMIN_NAME.
+// Создаётся один раз, если такого логина ещё нет. Остальных добавляет команда users.js.
+async function createFirstAdmin() {
+  const login = (process.env.ADMIN_LOGIN || '').trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || '';
+  if (!login || !password) {
+    console.log('ADMIN_LOGIN и ADMIN_PASSWORD не заданы — администратор не создаётся');
+    return;
+  }
+  if (password.length < 10) {
+    console.log('ADMIN_PASSWORD короче 10 символов — администратор не создан');
+    return;
+  }
+  const { rowCount } = await pool.query(
+    `INSERT INTO users (login, name, password_hash, is_admin) VALUES ($1, $2, $3, true)
+     ON CONFLICT (login) DO NOTHING`,
+    [login, (process.env.ADMIN_NAME || login).trim(), await auth.hashPassword(password)],
+  );
+  if (rowCount) console.log(`Создан администратор ${login}`);
 }
 
 // Проверяет поля задачи. partial = true — для изменения (можно прислать
@@ -151,8 +203,79 @@ function parseId(raw) {
 // NUMERIC приходит из pg строкой — превращаем в число для фронтенда.
 const toTask = (row) => ({ ...row, price: Number(row.price) });
 
+// Задачи вместе со связями (deps.js). Для связей нужны все задачи, а не только отфильтрованные.
+async function decorate(rows) {
+  const { rows: all } = await pool.query('SELECT id, title, status, depends_on FROM tasks');
+  return withDependencies(rows.map(toTask), all);
+}
+
+// ---------- История ----------
+// Поля, изменения которых записываются в историю.
+const TRACKED = ['title', 'description', 'price', 'assignee', 'status', 'project', 'stage',
+  'category', 'complexity', 'priority', 'depends_on', 'currency'];
+const asText = (value) => (value == null ? '' : String(value));
+// Цена из базы приходит строкой «40.00», из формы — числом 40: сравниваем как числа.
+const sameValue = (field, a, b) => (field === 'price' ? Number(a) === Number(b) : asText(a) === asText(b));
+const priceText = (value) => String(Number(value));
+
+const publicUser = (u) => ({ id: u.id, login: u.login, name: u.name, is_admin: u.is_admin });
+
 const app = express();
 app.use(express.json({ limit: '100kb' }));
+
+// Кто делает запрос: req.user — пользователь или null.
+app.use(async (req, res, next) => {
+  try {
+    req.user = await auth.currentUser(pool, req);
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Менять задачи могут только вошедшие, удалять — только администратор.
+const requireUser = (req, res, next) =>
+  (req.user ? next() : res.status(401).json({ error: 'Войдите, чтобы изменять задачи' }));
+const requireAdmin = (req, res, next) =>
+  (req.user?.is_admin ? next() : res.status(403).json({ error: 'Это может сделать только администратор' }));
+
+// ---------- Вход ----------
+// nginx передаёт настоящий адрес клиента в X-Real-IP.
+const clientIp = (req) => req.headers['x-real-ip'] || req.socket.remoteAddress || '';
+
+app.post('/api/login', async (req, res, next) => {
+  const ip = clientIp(req);
+  if (auth.loginLocked(ip)) {
+    return res.status(429).json({ error: 'Слишком много попыток. Попробуйте через 15 минут' });
+  }
+  const login = typeof req.body?.login === 'string' ? req.body.login.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!login || !password) return res.status(400).json({ error: 'Введите логин и пароль' });
+  try {
+    const { rows } = await pool.query('SELECT * FROM users WHERE login = $1', [login]);
+    const user = rows[0];
+    if (!user || !(await auth.verifyPassword(password, user.password_hash))) {
+      auth.loginFailed(ip);
+      return res.status(401).json({ error: 'Неверный логин или пароль' });
+    }
+    auth.loginSucceeded(ip);
+    await auth.createSession(pool, req, res, user.id);
+    res.json({ user: publicUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/logout', async (req, res, next) => {
+  try {
+    await auth.destroySession(pool, req, res);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/me', (req, res) => res.json({ user: req.user ? publicUser(req.user) : null }));
 
 app.get('/api/health', async (req, res, next) => {
   try {
@@ -189,15 +312,21 @@ function buildFilters(query) {
     if (query.free !== '1' && query.free !== '0') return { error: 'Фильтр free должен быть 1 или 0' };
     if (query.free === '1') where.push(`assignee = '' AND status = 'new'`);
   }
-  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+  // ready=1 — «можно брать»: «Новая» и все зависимости готовы. Блокеры считаются после запроса.
+  if ('ready' in query) {
+    if (query.ready !== '1' && query.ready !== '0') return { error: 'Фильтр ready должен быть 1 или 0' };
+    if (query.ready === '1') where.push(`status = 'new'`);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params, ready: query.ready === '1' };
 }
 
 app.get('/api/tasks', async (req, res, next) => {
-  const { sql, params, error } = buildFilters(req.query);
+  const { sql, params, ready, error } = buildFilters(req.query);
   if (error) return res.status(400).json({ error });
   try {
     const { rows } = await pool.query(`SELECT * FROM tasks ${sql} ORDER BY ${ORDER_BY}`, params);
-    res.json(rows.map(toTask));
+    const tasks = await decorate(rows);
+    res.json(ready ? tasks.filter((t) => !t.blocked) : tasks);
   } catch (err) {
     next(err);
   }
@@ -209,13 +338,39 @@ app.get('/api/tasks/:id', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM tasks WHERE id = $1', [id]);
     if (!rows.length) return res.status(404).json({ error: 'Задача не найдена' });
-    res.json(toTask(rows[0]));
+    res.json((await decorate(rows))[0]);
   } catch (err) {
     next(err);
   }
 });
 
-app.post('/api/tasks', async (req, res, next) => {
+// Запись в историю. client — соединение внутри транзакции, чтобы задача и история
+// сохранялись вместе: либо оба изменения, либо ни одного.
+function addEvent(client, taskId, user, event) {
+  return client.query(
+    `INSERT INTO task_events (task_id, user_id, author, kind, field, old_value, new_value, body)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    [taskId, user.id, user.name, event.kind, event.field ?? null, event.old ?? null, event.new ?? null, event.body ?? null],
+  );
+}
+
+// Выполняет work(client) в транзакции: BEGIN … COMMIT, при ошибке — ROLLBACK.
+async function inTransaction(work) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+app.post('/api/tasks', requireUser, async (req, res, next) => {
   const { data, error } = validateTask(req.body, false);
   if (error) return res.status(400).json({ error });
   // Вставляем только присланные поля, для остальных база подставит DEFAULT.
@@ -223,39 +378,96 @@ app.post('/api/tasks', async (req, res, next) => {
   const fields = Object.keys(data);
   const placeholders = fields.map((_, i) => `$${i + 1}`);
   try {
-    const { rows } = await pool.query(
-      `INSERT INTO tasks (${fields.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING *`,
-      fields.map((f) => data[f]),
-    );
-    res.status(201).json(toTask(rows[0]));
+    const task = await inTransaction(async (client) => {
+      const { rows } = await client.query(
+        `INSERT INTO tasks (${fields.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING *`,
+        fields.map((f) => data[f]),
+      );
+      await addEvent(client, rows[0].id, req.user, { kind: 'created' });
+      return rows[0];
+    });
+    res.status(201).json((await decorate([task]))[0]);
   } catch (err) {
     next(err);
   }
 });
 
-app.patch('/api/tasks/:id', async (req, res, next) => {
+app.patch('/api/tasks/:id', requireUser, async (req, res, next) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Неверный id' });
   const { data, error } = validateTask(req.body, true);
   if (error) return res.status(400).json({ error });
 
-  // Имена колонок берутся только из проверенного объекта data, значения идут параметрами.
-  const fields = Object.keys(data);
-  const sets = fields.map((field, i) => `${field} = $${i + 1}`);
-  sets.push('updated_at = now()');
   try {
-    const { rows } = await pool.query(
-      `UPDATE tasks SET ${sets.join(', ')} WHERE id = $${fields.length + 1} RETURNING *`,
-      [...fields.map((f) => data[f]), id],
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Задача не найдена' });
-    res.json(toTask(rows[0]));
+    const task = await inTransaction(async (client) => {
+      // FOR UPDATE: пока мы сравниваем и сохраняем, никто другой эту задачу не изменит.
+      const current = await client.query('SELECT * FROM tasks WHERE id = $1 FOR UPDATE', [id]);
+      if (!current.rows.length) return null;
+      const old = current.rows[0];
+
+      // Сохраняем и пишем в историю только то, что действительно поменялось.
+      const fields = Object.keys(data).filter((f) => !sameValue(f, old[f], data[f]));
+      if (!fields.length) return old;
+
+      // Имена колонок берутся только из проверенного объекта data, значения идут параметрами.
+      const sets = fields.map((field, i) => `${field} = $${i + 1}`);
+      sets.push('updated_at = now()');
+      const { rows } = await client.query(
+        `UPDATE tasks SET ${sets.join(', ')} WHERE id = $${fields.length + 1} RETURNING *`,
+        [...fields.map((f) => data[f]), id],
+      );
+      for (const field of fields) {
+        if (!TRACKED.includes(field)) continue;
+        const [before, after] = field === 'price'
+          ? [priceText(old[field]), priceText(data[field])]
+          : [asText(old[field]), asText(data[field])];
+        await addEvent(client, id, req.user, { kind: 'changed', field, old: before, new: after });
+      }
+      return rows[0];
+    });
+    if (!task) return res.status(404).json({ error: 'Задача не найдена' });
+    res.json((await decorate([task]))[0]);
   } catch (err) {
     next(err);
   }
 });
 
-app.delete('/api/tasks/:id', async (req, res, next) => {
+// История задачи и комментарии, от старых к новым. Смотреть можно без входа, как и задачи.
+app.get('/api/tasks/:id/events', async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  try {
+    const task = await pool.query('SELECT 1 FROM tasks WHERE id = $1', [id]);
+    if (!task.rowCount) return res.status(404).json({ error: 'Задача не найдена' });
+    const { rows } = await pool.query(
+      `SELECT id, kind, field, old_value, new_value, body, author, created_at
+         FROM task_events WHERE task_id = $1 ORDER BY id`,
+      [id],
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/tasks/:id/comments', requireUser, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Неверный id' });
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+  if (!body) return res.status(400).json({ error: 'Комментарий пустой' });
+  if (body.length > 2000) return res.status(400).json({ error: 'Комментарий длиннее 2000 символов' });
+  try {
+    const task = await pool.query('SELECT 1 FROM tasks WHERE id = $1', [id]);
+    if (!task.rowCount) return res.status(404).json({ error: 'Задача не найдена' });
+    const { rows } = await addEvent(pool, id, req.user, { kind: 'comment', body });
+    const { id: eventId, kind, field, old_value, new_value, author, created_at } = rows[0];
+    res.status(201).json({ id: eventId, kind, field, old_value, new_value, body: rows[0].body, author, created_at });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/tasks/:id', requireUser, requireAdmin, async (req, res, next) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Неверный id' });
   try {

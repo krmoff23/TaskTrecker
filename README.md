@@ -48,7 +48,21 @@
 | `GET`    | `/api/tasks/:id`  | Одна задача                                     |
 | `POST`   | `/api/tasks`      | Создать задачу                                  |
 | `PATCH`  | `/api/tasks/:id`  | Изменить любые поля задачи                      |
-| `DELETE` | `/api/tasks/:id`  | Удалить задачу                                  |
+| `DELETE` | `/api/tasks/:id`  | Удалить задачу (только администратор)           |
+| `GET`    | `/api/tasks/:id/events`   | История изменений и комментарии задачи  |
+| `POST`   | `/api/tasks/:id/comments` | Добавить комментарий `{"body": "…"}`    |
+| `POST`   | `/api/login`      | Вход `{"login": "…", "password": "…"}`, ставит cookie |
+| `POST`   | `/api/logout`     | Выход                                           |
+| `GET`    | `/api/me`         | Кто вошёл (`user: null` — гость)                |
+
+**Вход.** Смотреть задачи, историю и связи можно без входа. Создавать, менять и комментировать —
+только после входа (иначе ответ `401`), удалять — только администратору (`403`).
+Каждое изменение поля записывается в историю: кто, когда, что было и что стало.
+
+**Связи.** Ключ задачи — начало названия (`ПМ-43 Схема БД` → `ПМ-43`). Поле `depends_on` —
+ключи через запятую или диапазон (`ПМ-43, ПМ-37`, `TT-12…TT-19`). В ответе у задачи есть
+`code`, `dependencies` (от чего зависит, со статусами), `blocks` (кто ждёт её) и `blocked`
+(`true`, если хоть одна найденная зависимость ещё не `done`).
 
 Фильтры `GET /api/tasks` (можно сочетать, неверное значение — ответ `400`):
 
@@ -60,6 +74,7 @@
 | `status`   | `?status=new`           | `new`, `in_progress`, `review`, `done`         |
 | `category` | `?category=Сделки`      | задачи категории                               |
 | `free`     | `?free=1`               | свободные: без исполнителя и в статусе `new`   |
+| `ready`    | `?ready=1`              | можно брать: `new` и все зависимости готовы    |
 
 Например, свободные критичные задачи пилота ПМ:
 `/api/tasks?project=ПМ&stage=Пилот 0.9&priority=critical&free=1`
@@ -110,6 +125,21 @@ docker compose restart     # перезапуск (задачи сохранят
 docker compose down        # остановить (задачи сохранятся)
 docker compose down -v     # остановить и УДАЛИТЬ все данные
 ```
+
+## Пользователи
+
+Первый администратор создаётся при старте из `.env` (`ADMIN_LOGIN`, `ADMIN_PASSWORD` не короче
+10 символов, `ADMIN_NAME`). Остальных добавляет администратор на сервере:
+
+```sh
+docker compose exec backend node users.js add artem "Артём"      # напечатает пароль
+docker compose exec backend node users.js add nikita "Никита" --admin
+docker compose exec backend node users.js password artem         # новый пароль, старые входы сбросятся
+docker compose exec backend node users.js remove artem
+docker compose exec backend node users.js list
+```
+
+Пароль печатается один раз — передайте его человеку лично. В базе хранится только хеш.
 
 ## Деплой на сервер
 

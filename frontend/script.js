@@ -52,6 +52,8 @@ async function request(path, options = {}) {
   });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
+  // 401 — сессия закончилась или вход не выполнен: показываем окно входа.
+  if (res.status === 401 && !path.startsWith('/login')) onUnauthorized();
   if (!res.ok) throw new Error(data.error || `Ошибка сервера (${res.status})`);
   return data;
 }
@@ -61,6 +63,13 @@ const api = {
   create: (task) => request('/tasks', { method: 'POST', body: JSON.stringify(task) }),
   update: (id, fields) => request(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   remove: (id) => request(`/tasks/${id}`, { method: 'DELETE' }),
+  // Вход
+  me: () => request('/me'),
+  login: (login, password) => request('/login', { method: 'POST', body: JSON.stringify({ login, password }) }),
+  logout: () => request('/logout', { method: 'POST' }),
+  // История и комментарии
+  events: (id) => request(`/tasks/${id}/events`),
+  comment: (id, body) => request(`/tasks/${id}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
 };
 
 // ---------- Состояние ----------
@@ -72,6 +81,7 @@ let category = 'all'; // фильтр категории (TT-15)
 let priority = 'all'; // фильтр важности (TT-17)
 let query = '';
 let editingId = null;
+let me = null; // вошедший пользователь или null (тогда только просмотр)
 
 // ---------- Элементы ----------
 const $ = (sel) => document.querySelector(sel);
@@ -135,7 +145,9 @@ function renderCategoryFilter() {
 function visibleTasks() {
   const q = query.trim().toLowerCase();
   return projectTasks().filter((t) => {
-    if (filter !== 'all' && t.status !== filter) return false;
+    if (filter === 'ready') {
+      if (!isReady(t)) return false;
+    } else if (filter !== 'all' && t.status !== filter) return false;
     if (priority !== 'all' && t.priority !== priority) return false;
     if (!q) return true;
     return t.title.toLowerCase().includes(q) || t.assignee.toLowerCase().includes(q);
@@ -176,6 +188,7 @@ function renderStats() {
   filtersEl.replaceChildren(
     chip('all', 'Все', list.length),
     ...STATUSES.map((s) => chip(s.value, s.label, counts[s.value])),
+    chip('ready', 'Можно брать', list.filter(isReady).length),
   );
 }
 
@@ -243,8 +256,12 @@ function renderTask(task) {
   node.querySelector('.task__id').textContent = `#${task.id}`;
   node.querySelector('.task__title').textContent = task.title;
   node.querySelector('.task__desc').textContent = task.description;
-  // TT-21: пустая строка — CSS прячет абзац через :empty
-  node.querySelector('.task__deps').textContent = task.depends_on ? `Зависит от: ${task.depends_on}` : '';
+  // Блокеры: «Ждёт: …» — незавершённые зависимости, иначе «Зависимости готовы». Пустая строка — CSS прячет абзац.
+  const depsEl = node.querySelector('.task__deps');
+  depsEl.textContent = depsText(task);
+  depsEl.classList.toggle('is-blocked', task.blocked);
+  node.querySelector('.task__blocked').hidden = !task.blocked;
+  node.dataset.blocked = String(task.blocked);
 
   const assignee = node.querySelector('.task__assignee');
   assignee.textContent = task.assignee || 'Не назначен';
@@ -261,8 +278,25 @@ function renderTask(task) {
   fillStatusOptions(select);
   select.value = task.status;
   select.dataset.status = task.status;
+  // Без входа — только просмотр: статус не меняется, кнопок правки нет. Удаляет только администратор.
+  select.disabled = !me;
+  node.querySelector('[data-action="edit"]').hidden = !me;
+  node.querySelector('[data-action="delete"]').hidden = !me?.is_admin;
   return node;
 }
+
+// Текст строки про зависимости на карточке.
+function depsText(task) {
+  const deps = task.dependencies || [];
+  if (!deps.length) return task.depends_on ? `Зависит от: ${task.depends_on}` : '';
+  const waiting = deps.filter((d) => d.id !== null && d.status !== 'done').map((d) => d.code);
+  const unknown = deps.filter((d) => d.id === null).map((d) => `${d.code} (не найдена)`);
+  if (waiting.length) return `Ждёт: ${[...waiting, ...unknown].join(', ')}`;
+  return `Зависимости готовы: ${[...deps.filter((d) => d.id !== null).map((d) => d.code), ...unknown].join(', ')}`;
+}
+
+// «Можно брать»: новая задача, у которой все зависимости готовы.
+const isReady = (t) => t.status === 'new' && !t.blocked;
 
 function render() {
   renderProjects();
@@ -368,16 +402,14 @@ form.addEventListener('submit', async (e) => {
   saveBtn.disabled = true;
   try {
     if (editingId) {
-      const updated = await api.update(editingId, payload);
-      tasks = tasks.map((t) => (t.id === updated.id ? updated : t));
+      await api.update(editingId, payload);
       toast('Задача обновлена');
     } else {
-      const created = await api.create(payload);
-      tasks = [created, ...tasks];
+      await api.create(payload);
       toast('Задача создана');
     }
     closeDialog();
-    render();
+    await refresh(); // заново со связями: изменение могло разблокировать другие задачи
   } catch (err) {
     showFormError(err.message);
   } finally {
@@ -436,13 +468,143 @@ function openView(task) {
   desc.textContent = task.description || 'Описания нет';
   desc.classList.toggle('is-empty', !task.description);
 
-  viewDialog.showModal();
+  renderLinks(task);
+  $('#viewEditBtn').hidden = !me;
+  $('#commentForm').hidden = !me;
+  $('#commentHint').hidden = Boolean(me);
+  $('#commentForm').elements.body.value = '';
+  loadEvents(task.id);
+
+  if (!viewDialog.open) viewDialog.showModal();
 }
 
 function closeView() {
   viewDialog.close();
   viewingId = null;
 }
+
+// ---------- Связи (блокеры) в окне задачи ----------
+function linkItem(link) {
+  const el = document.createElement(link.id ? 'button' : 'span');
+  el.className = 'link';
+  if (link.id) {
+    el.type = 'button';
+    el.dataset.openTask = link.id; // клик открывает эту задачу
+    el.title = link.title;
+  }
+  const dot = document.createElement('span');
+  dot.className = `dot dot--${link.status || 'unknown'}`;
+  const codeEl = document.createElement('b');
+  codeEl.textContent = link.code || `#${link.id}`;
+  const text = document.createElement('span');
+  text.textContent = link.id
+    ? `${STATUS_LABEL[link.status]} · ${link.title.replace(/^\S+\s*/, '')}`
+    : 'не найдена в трекере';
+  el.append(dot, codeEl, text);
+  return el;
+}
+
+function linkGroup(title, links) {
+  const group = document.createElement('div');
+  group.className = 'links__group';
+  const head = document.createElement('p');
+  head.className = 'links__title';
+  head.textContent = title;
+  group.append(head, ...links.map(linkItem));
+  return group;
+}
+
+function renderLinks(task) {
+  const groups = [];
+  if (task.dependencies?.length) {
+    groups.push(linkGroup(task.blocked ? 'Заблокирована, ждёт:' : 'Зависит от (всё готово):', task.dependencies));
+  }
+  if (task.blocks?.length) groups.push(linkGroup('Эту задачу ждут:', task.blocks));
+  $('#viewLinksList').replaceChildren(...groups);
+  $('#viewLinks').hidden = groups.length === 0;
+}
+
+$('#viewLinksList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-open-task]');
+  if (!btn) return;
+  const task = tasks.find((t) => t.id === Number(btn.dataset.openTask));
+  if (task) openView(task);
+});
+
+// ---------- История и комментарии ----------
+const FIELD_LABEL = {
+  title: 'Название', description: 'Описание', price: 'Цена', assignee: 'Исполнитель',
+  status: 'Статус', project: 'Проект', stage: 'Этап', category: 'Категория',
+  complexity: 'Сложность', priority: 'Важность', depends_on: 'Зависит от', currency: 'Валюта',
+};
+
+// Значение поля так, как его показывает интерфейс: «review» → «На проверке».
+function fieldValue(field, value) {
+  if (value === '' || value == null) return '—';
+  if (field === 'status') return STATUS_LABEL[value] || value;
+  if (field === 'priority') return PRIORITY_LABEL[value] || value;
+  if (field === 'complexity') return formatSp(Number(value));
+  if (field === 'price') return formatMoney(Number(value));
+  return value;
+}
+
+function eventText(ev) {
+  if (ev.kind === 'created') return 'создал(а) задачу';
+  if (ev.kind === 'comment') return ev.body;
+  const label = FIELD_LABEL[ev.field] || ev.field;
+  // Описание бывает длинным — показываем только факт изменения.
+  if (ev.field === 'description') return `${label}: изменено`;
+  return `${label}: ${fieldValue(ev.field, ev.old_value)} → ${fieldValue(ev.field, ev.new_value)}`;
+}
+
+function renderEvent(ev) {
+  const li = document.createElement('li');
+  li.className = `event event--${ev.kind}`;
+  const meta = document.createElement('div');
+  meta.className = 'event__meta';
+  const author = document.createElement('b');
+  author.textContent = ev.author;
+  meta.append(author, ` · ${dateTime.format(new Date(ev.created_at))}`);
+  const body = document.createElement('div');
+  body.className = 'event__body';
+  body.textContent = eventText(ev);
+  li.append(meta, body);
+  return li;
+}
+
+async function loadEvents(id) {
+  const list = $('#viewEvents');
+  list.replaceChildren(Object.assign(document.createElement('li'), { className: 'event event--note', textContent: 'Загружаем историю…' }));
+  try {
+    const events = await api.events(id);
+    if (viewingId !== id) return; // пока грузили, открыли другую задачу
+    list.replaceChildren(...(events.length
+      ? events.map(renderEvent)
+      : [Object.assign(document.createElement('li'), { className: 'event event--note', textContent: 'Изменений пока нет. История пишется с момента входа в трекер.' })]));
+  } catch (err) {
+    list.replaceChildren(Object.assign(document.createElement('li'), { className: 'event event--note', textContent: err.message }));
+  }
+}
+
+$('#commentForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const field = e.currentTarget.elements.body;
+  const body = field.value.trim();
+  if (!body || !viewingId) return field.focus();
+  const btn = $('#commentBtn');
+  btn.disabled = true;
+  try {
+    const ev = await api.comment(viewingId, body);
+    const list = $('#viewEvents');
+    list.querySelector('.event--note')?.remove();
+    list.append(renderEvent(ev));
+    field.value = '';
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 $('#closeView').addEventListener('click', closeView);
 $('#viewCloseBtn').addEventListener('click', closeView);
@@ -480,8 +642,7 @@ listEl.addEventListener('click', async (e) => {
     if (!confirm(`Удалить задачу «${task.title}»?`)) return;
     try {
       await api.remove(id);
-      tasks = tasks.filter((t) => t.id !== id);
-      render();
+      await refresh();
       toast('Задача удалена');
     } catch (err) {
       toast(err.message, true);
@@ -504,8 +665,7 @@ listEl.addEventListener('change', async (e) => {
   select.disabled = true;
   try {
     const updated = await api.update(id, { status: select.value });
-    tasks = tasks.map((t) => (t.id === id ? updated : t));
-    render();
+    await refresh(); // смена статуса могла разблокировать другие задачи
     toast(`Статус: ${STATUS_LABEL[updated.status]}`);
   } catch (err) {
     select.value = prev;
@@ -550,10 +710,93 @@ $('#search').addEventListener('input', (e) => {
   render();
 });
 
+// ---------- Вход ----------
+const loginDialog = $('#loginDialog');
+const loginForm = $('#loginForm');
+const loginError = $('#loginError');
+
+// Шапка: имя и «Выйти» или «Войти». «Новая задача» — только вошедшим.
+function renderAuth() {
+  $('#userName').hidden = !me;
+  $('#userName').textContent = me ? me.name : '';
+  $('#logoutBtn').hidden = !me;
+  $('#loginBtn').hidden = Boolean(me);
+  $('#addBtn').hidden = !me;
+}
+
+function openLogin() {
+  loginForm.reset();
+  loginError.hidden = true;
+  if (!loginDialog.open) loginDialog.showModal();
+  loginForm.elements.login.focus();
+}
+
+function closeLogin() {
+  loginDialog.close();
+}
+
+function onUnauthorized() {
+  me = null;
+  renderAuth();
+  render();
+  openLogin();
+}
+
+loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const login = loginForm.elements.login.value.trim();
+  const password = loginForm.elements.password.value;
+  if (!login || !password) {
+    loginError.textContent = 'Введите логин и пароль';
+    loginError.hidden = false;
+    return;
+  }
+  $('#loginSubmit').disabled = true;
+  try {
+    ({ user: me } = await api.login(login, password));
+    closeLogin();
+    renderAuth();
+    render();
+    if (viewingId) openView(tasks.find((t) => t.id === viewingId)); // обновить кнопки в открытом окне
+    toast(`Вы вошли как ${me.name}`);
+  } catch (err) {
+    loginError.textContent = err.message;
+    loginError.hidden = false;
+  } finally {
+    $('#loginSubmit').disabled = false;
+  }
+});
+
+$('#loginBtn').addEventListener('click', openLogin);
+$('#closeLogin').addEventListener('click', closeLogin);
+$('#cancelLogin').addEventListener('click', closeLogin);
+loginDialog.addEventListener('click', (e) => { if (e.target === loginDialog) closeLogin(); });
+$('#commentHint').addEventListener('click', (e) => { if (e.target.closest('[data-action="login"]')) openLogin(); });
+
+$('#logoutBtn').addEventListener('click', async () => {
+  try {
+    await api.logout();
+  } finally {
+    me = null;
+    renderAuth();
+    render();
+    toast('Вы вышли');
+  }
+});
+
 // ---------- Старт ----------
+// Перезагрузить задачи со связями после изменений.
+async function refresh() {
+  tasks = await api.list();
+  render();
+}
+
 async function load() {
   try {
-    tasks = await api.list();
+    const [session, list] = await Promise.all([api.me(), api.list()]);
+    me = session.user;
+    tasks = list;
+    renderAuth();
     render();
   } catch (err) {
     loadingEl.textContent = `Не удалось загрузить задачи: ${err.message}`;

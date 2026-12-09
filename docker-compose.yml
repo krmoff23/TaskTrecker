@@ -28,6 +28,10 @@ services:
       DB_USER: ${DB_USER:-tasktracker}
       DB_PASSWORD: ${DB_PASSWORD:-tasktracker}
       DB_NAME: ${DB_NAME:-tasktracker}
+      # Первый администратор. Создаётся при старте, если такого логина ещё нет.
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
     depends_on:
       db:
         condition: service_healthy

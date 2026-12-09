@@ -18,9 +18,15 @@
         <span class="logo__text">blizu</span>
         <span class="logo__sub">задачи</span>
       </a>
-      <button class="btn btn--primary" id="addBtn" type="button">
-        <span aria-hidden="true">+</span> Новая задача
-      </button>
+      <!-- Вход: смотреть задачи можно всем, менять — только вошедшим -->
+      <div class="topbar__actions">
+        <span class="user-name" id="userName" hidden></span>
+        <button class="btn btn--ghost" id="logoutBtn" type="button" hidden>Выйти</button>
+        <button class="btn btn--ghost" id="loginBtn" type="button">Войти</button>
+        <button class="btn btn--primary" id="addBtn" type="button" hidden>
+          <span aria-hidden="true">+</span> Новая задача
+        </button>
+      </div>
     </div>
   </header>
 
@@ -74,6 +80,8 @@
           <span class="task__project"></span>
           <span class="task__stage"></span>
           <span class="task__id"></span>
+          <!-- Блокеры: метка видна, если задача ждёт незавершённые зависимости -->
+          <span class="task__blocked" hidden>Заблокирована</span>
           <h2 class="task__title"></h2>
         </div>
         <p class="task__category"></p>
@@ -207,11 +215,60 @@
       <h2 class="view__title" id="viewTitle"></h2>
       <dl class="view__fields" id="viewFields"></dl>
       <div class="view__desc" id="viewDesc"></div>
+
+      <!-- Блокеры: от чего задача зависит и какие задачи ждут её -->
+      <section class="view__section" id="viewLinks" hidden>
+        <h3>Связи</h3>
+        <div class="links" id="viewLinksList"></div>
+      </section>
+
+      <!-- История изменений и комментарии одной лентой -->
+      <section class="view__section">
+        <h3>История и комментарии</h3>
+        <ol class="timeline" id="viewEvents"></ol>
+        <form class="comment-form" id="commentForm" novalidate hidden>
+          <label class="field">
+            <span class="visually-hidden">Комментарий</span>
+            <textarea name="body" rows="2" maxlength="2000" placeholder="Написать комментарий"></textarea>
+          </label>
+          <button class="btn btn--primary" type="submit" id="commentBtn">Отправить</button>
+        </form>
+        <p class="view__hint" id="commentHint" hidden>
+          <button class="link-btn" type="button" data-action="login">Войдите</button>, чтобы оставить комментарий.
+        </p>
+      </section>
+
       <div class="modal__actions">
         <button class="btn btn--ghost" type="button" id="viewCloseBtn">Закрыть</button>
-        <button class="btn btn--primary" type="button" id="viewEditBtn">Редактировать</button>
+        <button class="btn btn--primary" type="button" id="viewEditBtn" hidden>Редактировать</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Окно входа -->
+  <dialog class="modal modal--small" id="loginDialog" aria-labelledby="loginTitle">
+    <form class="modal__form" id="loginForm" novalidate>
+      <div class="modal__head">
+        <h2 id="loginTitle">Вход</h2>
+        <button class="icon-btn" type="button" id="closeLogin" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="view__hint">Смотреть задачи можно без входа. Чтобы создавать и менять их, войдите.</p>
+      <label class="field">
+        <span>Логин</span>
+        <input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="form-error" id="loginError" role="alert" hidden></p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" type="button" id="cancelLogin">Отмена</button>
+        <button class="btn btn--primary" type="submit" id="loginSubmit">Войти</button>
+      </div>
+    </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>

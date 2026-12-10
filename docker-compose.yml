@@ -2,6 +2,10 @@
 # не пересекались с проектами других людей на общем сервере.
 name: krmoff23-tasktracker
 
+# Так проект работает на сервере. Порты наружу не публикуются: запросы приходят
+# от общего прокси lessons-proxy через сеть proxy, он находит контейнеры по container_name.
+# Для запуска на своём компьютере к этому файлу добавляется docker-compose.local.yml (см. README).
+
 services:
   db:
     image: postgres:16-alpine
@@ -12,6 +16,7 @@ services:
       POSTGRES_DB: ${DB_NAME:-tasktracker}
     volumes:
       - pgdata:/var/lib/postgresql/data   # данные переживают перезапуск контейнеров
+    networks: [default]                   # базу в общую сеть proxy не подключаем
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -20,6 +25,7 @@ services:
 
   backend:
     build: ./backend
+    container_name: krmoff23-tasktracker-backend   # по этому имени прокси отправляет /api/
     restart: unless-stopped
     environment:
       PORT: 3000
@@ -37,17 +43,22 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_THREAD_ID: ${TELEGRAM_THREAD_ID:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
+    networks: [default, proxy]
     depends_on:
       db:
         condition: service_healthy
 
   frontend:
     build: ./frontend
+    container_name: krmoff23-tasktracker-frontend  # по этому имени прокси отправляет /
     restart: unless-stopped
-    ports:
-      - "${APP_PORT:-8080}:80"   # наружу открыт только этот порт
-    depends_on:
-      - backend
+    networks: [default, proxy]
+
+networks:
+  # Общая сеть сервера, в ней работает lessons-proxy. Создаётся один раз:
+  # docker network create proxy
+  proxy:
+    external: true
 
 volumes:
   pgdata:

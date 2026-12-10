@@ -1,0 +1,18 @@
+# Запуск на своём компьютере. Добавляется к docker-compose.yml через COMPOSE_FILE в .env
+# (см. .env.example). На сервере этот файл не используется: там маршруты задаёт lessons-proxy.
+#
+# local-proxy повторяет правила общего прокси: / -> frontend, /api/ -> backend.
+# Сеть proxy из docker-compose.yml объявлена внешней, поэтому один раз нужна команда:
+#   docker network create proxy
+services:
+  local-proxy:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"   # трекер открывается на http://localhost:8080
+    volumes:
+      - ./deploy/local-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [default]          # в общую сеть proxy не подключается
+    depends_on:
+      - frontend
+      - backend

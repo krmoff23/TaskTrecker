@@ -255,7 +255,10 @@ const requireAdmin = (req, res, next) =>
   (req.user?.is_admin ? next() : res.status(403).json({ error: 'Это может сделать только администратор' }));
 
 // ---------- Вход ----------
-// nginx передаёт настоящий адрес клиента в X-Real-IP.
+// Настоящий адрес клиента приходит в X-Real-IP: его ставит общий прокси lessons-proxy
+// на сервере или локальный прокси из docker-compose.local.yml. Порт 3000 наружу
+// не публикуется: из интернета до бэкенда доходят только через прокси,
+// а он записывает этот заголовок сам, поверх присланного клиентом.
 const clientIp = (req) => req.headers['x-real-ip'] || req.socket.remoteAddress || '';
 
 app.post('/api/login', async (req, res, next) => {

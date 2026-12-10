@@ -1,5 +1,0 @@
-# HTTPS для трекера. Адрес берётся из SITE_ADDRESS в .env, сертификат Let's Encrypt Caddy получает сам.
-{$SITE_ADDRESS} {
-	encode gzip
-	reverse_proxy frontend:80
-}

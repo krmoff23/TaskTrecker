@@ -9,8 +9,8 @@
 // а в описании остаются только «Роль: …» (для неё нет поля) и сам текст задачи.
 //
 // Запуск (нужен Node.js 18+):
-//   node scripts/tt21-migrate-metadata.mjs http://89.125.58.64:8085           — пробный, ничего не меняет
-//   node scripts/tt21-migrate-metadata.mjs http://89.125.58.64:8085 --apply   — записать изменения
+//   node scripts/tt21-migrate-metadata.mjs https://tasktracker.blizu.club           — пробный, ничего не меняет
+//   node scripts/tt21-migrate-metadata.mjs https://tasktracker.blizu.club --apply   — записать изменения
 //
 // Повторный запуск безопасен: у уже перенесённых задач в начале описания нет «Проект:»,
 // и скрипт их пропускает.

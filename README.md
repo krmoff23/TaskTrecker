@@ -31,14 +31,20 @@
 ## Как это устроено
 
 ```
-браузер ──► frontend (nginx, порт APP_PORT) ──/api──► backend (Node.js + Express) ──► db (PostgreSQL)
+браузер ──► lessons-proxy ──┬── /      ──► frontend (nginx, только отдаёт страницу)
+            (HTTPS)         └── /api/  ──► backend (Node.js + Express) ──► db (PostgreSQL)
 ```
+
+На сервере запросы принимает общий прокси учебного сервера lessons-proxy (см. раздел
+«Общий прокси и HTTPS»). На своём компьютере его заменяет `local-proxy` из
+`docker-compose.local.yml` с теми же правилами.
 
 | Папка / файл         | Что внутри                                                    |
 |----------------------|---------------------------------------------------------------|
-| `frontend/`          | Страница (HTML, CSS, JS) и настройки nginx                    |
+| `frontend/`          | Страница (HTML, CSS, JS) и настройки nginx, который её отдаёт |
 | `backend/server.js`  | REST API для задач, при запуске сам создаёт таблицу в базе и добавляет новые колонки (миграция) |
-| `docker-compose.yml` | Три контейнера: `frontend`, `backend`, `db` и том `pgdata`    |
+| `docker-compose.yml` | Три контейнера: `frontend`, `backend`, `db` и том `pgdata`. Так проект работает на сервере |
+| `docker-compose.local.yml`, `deploy/local-proxy.conf` | Локальный прокси для запуска на своём компьютере |
 
 ### API
 
@@ -109,14 +115,27 @@
    git clone https://github.com/krmoff23/TaskTrecker.git
    cd TaskTrecker
    ```
-2. Запустите контейнеры:
+2. Один раз создайте docker-сеть `proxy`. На сервере в ней работает общий прокси,
+   и `docker-compose.yml` ждёт, что она уже есть:
+   ```bash
+   docker network create proxy
+   ```
+3. Скопируйте `.env.example` в `.env` и впишите пароль администратора `ADMIN_PASSWORD`
+   (не короче 10 символов):
+   ```bash
+   cp .env.example .env
+   ```
+   Строки `COMPOSE_FILE` и `APP_PORT` в `.env` подключают локальный прокси
+   `docker-compose.local.yml`. Без них порт не откроется: поднимется серверный вариант,
+   который ждёт запросов от общего прокси.
+4. Запустите контейнеры:
    ```bash
    docker compose up -d --build
    ```
-3. Откройте в браузере http://localhost:8080
+5. Откройте в браузере http://localhost:8080 и войдите логином `admin`.
 
-Чтобы приложение открывалось на другом порту, скопируйте `.env.example` в `.env`
-и поменяйте `APP_PORT`.
+Чтобы приложение открывалось на другом порту, поменяйте `APP_PORT` в `.env`.
+Локально трекер работает по http, поэтому cookie входа ставится без флага `Secure`.
 
 Полезные команды:
 
@@ -172,20 +191,30 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 
 Пароль печатается один раз — передайте его человеку лично. В базе хранится только хеш.
 
-## HTTPS
+## Общий прокси и HTTPS
 
-На сервере перед трекером стоит Caddy (`docker-compose.https.yml`): он сам получает сертификат
-Let's Encrypt и открывает трекер по `https://tasks.89-125-58-64.sslip.io`. Без HTTPS пароли
-при входе шли бы по сети открытым текстом. Включается строками в `.env` на сервере:
+На сервере `89.125.58.64` порты 80 и 443 занимает общий прокси
+[lessons-proxy](https://github.com/forestjava/lessons-proxy) (контейнер `proxy-nginx`).
+Он принимает HTTPS на `*.blizu.club` с общим wildcard-сертификатом и по имени поддомена
+отправляет запросы в контейнеры проектов через docker-сеть `proxy`:
 
-```sh
-COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
-SITE_ADDRESS=tasks.89-125-58-64.sslip.io
-APP_PORT=127.0.0.1:8085
-```
+| Адрес                                   | Куда                                  |
+|-----------------------------------------|---------------------------------------|
+| `https://tasktracker.blizu.club/`       | `krmoff23-tasktracker-frontend:80`    |
+| `https://tasktracker.blizu.club/api/`   | `krmoff23-tasktracker-backend:3000`   |
 
-Caddy занимает порты 80 и 443 — на сервере их не должен занимать никто другой.
-`APP_PORT=127.0.0.1:8085` закрывает старый адрес `http://…:8085` снаружи.
+Путь передаётся как есть: `/api/tasks` приходит в бэкенд как `/api/tasks`. Прокси ставит
+заголовки `X-Real-IP` (по нему работает защита от подбора пароля) и `X-Forwarded-Proto: https`
+(cookie входа получает флаг `Secure`). Сертификат и его продление тоже на стороне lessons-proxy.
+
+Поэтому в проекте нет своего прокси: ни отдельного прокси-контейнера перед приложением, ни передачи
+`/api/` из nginx фронта в бэкенд. Фронт только отдаёт страницу, маршруты живут в общем прокси.
+Контейнеры не публикуют порты наружу, база в сеть `proxy` не подключена.
+Прокси находит контейнеры по `container_name` из `docker-compose.yml`: если их переименовать,
+нужно поправить и маршрут.
+
+Маршрут трекера - блок `server` для `tasktracker.blizu.club` в `nginx.conf` репозитория
+lessons-proxy. Как его добавить или изменить, написано в README того репозитория.
 
 ## Резервные копии
 
@@ -205,22 +234,34 @@ echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktrac
 
 ## Деплой на сервер
 
+Трекер открывается по адресу https://tasktracker.blizu.club. Общий прокси и сеть `proxy`
+на сервере уже есть (см. «Общий прокси и HTTPS»).
+
 1. Подключитесь к серверу и скачайте проект:
    ```bash
    ssh user@89.125.58.64
    git clone https://github.com/krmoff23/TaskTrecker.git
    cd TaskTrecker
    ```
-2. Создайте `.env` с портом 8085 и паролем к базе:
+2. Создайте `.env`:
    ```bash
    cp .env.example .env
-   nano .env        # APP_PORT=8085, DB_PASSWORD=<надёжный пароль>
+   nano .env
    ```
+   Удалите строки `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR` и `APP_PORT`: они только для
+   запуска на своём компьютере. Задайте `DB_PASSWORD` (надёжный пароль), `ADMIN_PASSWORD`
+   и `PUBLIC_URL=https://tasktracker.blizu.club`.
 3. Запустите:
    ```bash
    docker compose up -d --build
    ```
-4. Приложение будет доступно по адресу http://89.125.58.64:8085
+4. Проверьте, что контейнеры подключены к сети `proxy`:
+   ```bash
+   docker network inspect proxy --format '{{range .Containers}}{{.Name}} {{end}}'
+   ```
+   В списке должны быть `krmoff23-tasktracker-frontend` и `krmoff23-tasktracker-backend`.
+5. Откройте https://tasktracker.blizu.club. Если маршрута в lessons-proxy ещё нет,
+   его нужно добавить там (см. «Общий прокси и HTTPS»).
 
 Обновить приложение после изменений в репозитории:
 

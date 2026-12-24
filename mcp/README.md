@@ -54,7 +54,7 @@ The server reads three environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `TRACKER_URL` | Tracker address. Default `https://tasktracker.blizu.club` |
+| `TRACKER_URL` | Tracker address. Default `https://taskmanager.blizu.club` |
 | `TRACKER_LOGIN` | Tracker user the server acts as. Without it the server only reads |
 | `TRACKER_PASSWORD` | That user's password |
 

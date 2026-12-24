@@ -1,6 +1,6 @@
 # Team Task Tracker
 
-**Live:** https://tasktracker.blizu.club
+**Live:** https://taskmanager.blizu.club
 
 A task board for a small team working on several projects at once. Each task has a key
 (`PM-41`, `TT-7`), project, stage, priority, story points, price, assignee, dependencies,
@@ -223,14 +223,14 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 ## Общий прокси и HTTPS
 
 На сервере `89.125.58.64` порты 80 и 443 занимает общий прокси
-[lessons-proxy](https://github.com/forestjava/lessons-proxy) (контейнер `proxy-nginx`).
+[lessons-proxy](https://github.com/6er6avi-spec/lessons-proxy) (контейнер `proxy-nginx`).
 Он принимает HTTPS на `*.blizu.club` с общим wildcard-сертификатом и по имени поддомена
 отправляет запросы в контейнеры проектов через docker-сеть `proxy`:
 
 | Адрес                                   | Куда                                  |
 |-----------------------------------------|---------------------------------------|
-| `https://tasktracker.blizu.club/`       | `krmoff23-tasktracker-frontend:80`    |
-| `https://tasktracker.blizu.club/api/`   | `krmoff23-tasktracker-backend:3000`   |
+| `https://taskmanager.blizu.club/`       | `krmoff23-tasktracker-frontend:80`    |
+| `https://taskmanager.blizu.club/api/`   | `krmoff23-tasktracker-backend:3000`   |
 
 Путь передаётся как есть: `/api/tasks` приходит в бэкенд как `/api/tasks`. Прокси ставит
 заголовки `X-Real-IP` (по нему работает защита от подбора пароля) и `X-Forwarded-Proto: https`
@@ -242,8 +242,9 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 Прокси находит контейнеры по `container_name` из `docker-compose.yml`: если их переименовать,
 нужно поправить и маршрут.
 
-Маршрут трекера - блок `server` для `tasktracker.blizu.club` в `nginx.conf` репозитория
+Маршрут трекера - блок `server` для `taskmanager.blizu.club` в `nginx.conf` репозитория
 lessons-proxy. Как его добавить или изменить, написано в README того репозитория.
+Прежний адрес `tasktracker.blizu.club` переадресует на новый.
 
 ## Резервные копии
 
@@ -263,7 +264,7 @@ echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktrac
 
 ## Деплой на сервер
 
-Трекер открывается по адресу https://tasktracker.blizu.club. Общий прокси и сеть `proxy`
+Трекер открывается по адресу https://taskmanager.blizu.club. Общий прокси и сеть `proxy`
 на сервере уже есть (см. «Общий прокси и HTTPS»).
 
 1. Подключитесь к серверу и скачайте проект:
@@ -279,7 +280,7 @@ echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktrac
    ```
    Удалите строки `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR` и `APP_PORT`: они только для
    запуска на своём компьютере. Задайте `DB_PASSWORD` (надёжный пароль), `ADMIN_PASSWORD`
-   и `PUBLIC_URL=https://tasktracker.blizu.club`.
+   и `PUBLIC_URL=https://taskmanager.blizu.club`.
 3. Запустите:
    ```bash
    docker compose up -d --build
@@ -289,7 +290,7 @@ echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktrac
    docker network inspect proxy --format '{{range .Containers}}{{.Name}} {{end}}'
    ```
    В списке должны быть `krmoff23-tasktracker-frontend` и `krmoff23-tasktracker-backend`.
-5. Откройте https://tasktracker.blizu.club. Если маршрута в lessons-proxy ещё нет,
+5. Откройте https://taskmanager.blizu.club. Если маршрута в lessons-proxy ещё нет,
    его нужно добавить там (см. «Общий прокси и HTTPS»).
 
 Обновить приложение после изменений в репозитории:

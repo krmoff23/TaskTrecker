@@ -173,6 +173,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .task__stage[data-stage="Пилот 0.9"] { background: var(--accent-soft); color: var(--accent); }
 .task__stage[data-stage="Этап 2"] { background: var(--st-review-bg); color: var(--st-review); }
+.task__stage[data-stage="Баги и доработки 2026"] { background: var(--st-rework-bg); color: var(--st-rework); }
+.task__stage[data-stage="Мобильное"] { background: var(--st-paid-bg); color: var(--st-paid); }
+.task__stage[data-stage="Тест-кейсы 2026"] { background: var(--st-progress-bg); color: var(--st-progress); }
 .task__code { color: var(--muted); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .task__title { margin: 4px 0 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 /* Категория (TT-15): мелкая строка между названием и описанием */

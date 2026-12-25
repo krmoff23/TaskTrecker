@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pool } = require('../db');
+const { STAGES } = require('../constants');
 
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}/api`;
@@ -140,6 +141,16 @@ test('задача проходит все статусы, история хра
   assert.equal(steps[2].body, 'Кнопка не работает');
   assert.ok(steps.every((e) => e.assignee === 'Миша' && e.author === 'Миша' && e.created_at));
   assert.equal((await call('DELETE', `/tasks/${task.code}`)).status, 409);
+});
+
+test('каждый этап из справочника сохраняется и работает в фильтре, чужой отклоняется', async () => {
+  for (const stage of STAGES) {
+    const task = await create({ title: `Этап ${stage}`, stage });
+    const found = (await call('GET', `/tasks?stage=${encodeURIComponent(stage)}`)).body;
+    assert.ok(found.some((t) => t.code === task.code), stage);
+    assert.ok(found.every((t) => t.stage === stage), stage);
+  }
+  assert.equal((await call('POST', '/tasks', { project: 'TT', title: 'Нет такого', stage: 'Этап 99' })).status, 400);
 });
 
 test('ключ выдаёт трекер, при смене проекта старый продолжает работать', async () => {

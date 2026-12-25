@@ -3,7 +3,7 @@
 
 export const STATUSES = ['new', 'in_progress', 'review', 'rework', 'done', 'paid'];
 export const PROJECTS = ['PM', 'SB', 'TT'];
-export const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
+export const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог', 'Баги и доработки 2026', 'Мобильное', 'Тест-кейсы 2026'];
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'];
 export const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 

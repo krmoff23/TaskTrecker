@@ -15,7 +15,7 @@ export const PROJECTS = [
   { value: 'SB', label: 'SB · SongBooks' },
   { value: 'TT', label: 'TT · TaskTracker' },
 ];
-export const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
+export const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог', 'Баги и доработки 2026', 'Мобильное', 'Тест-кейсы 2026'];
 export const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 export const PRIORITIES = [
   { value: 'critical', label: 'Критично' },

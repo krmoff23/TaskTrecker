@@ -3,6 +3,7 @@
 const { pool, inTransaction } = require('./db');
 const auth = require('./auth');
 const { splitTitle, parseList, nextCode } = require('./keys');
+const { STAGES } = require('./constants');
 
 // Создаём таблицу при старте. База в соседнем контейнере может подняться
 // чуть позже бэкенда, поэтому пробуем несколько раз.
@@ -30,7 +31,7 @@ async function initDb(retries = 20) {
           ADD COLUMN IF NOT EXISTS project    TEXT    NOT NULL DEFAULT 'ПМ'
             CHECK (project IN ('ПМ', 'SB', 'TT')), -- с TT-84 проект называется PM, см. migrateTo84
           ADD COLUMN IF NOT EXISTS stage      TEXT    NOT NULL DEFAULT 'Бэклог'
-            CHECK (stage IN ('Пилот 0.9', 'Этап 2', 'Бэклог')),
+            CHECK (stage IN ('Пилот 0.9', 'Этап 2', 'Бэклог')), -- полный список ставит syncStages
           ADD COLUMN IF NOT EXISTS category   TEXT    NOT NULL DEFAULT '',
           ADD COLUMN IF NOT EXISTS complexity INTEGER
             CHECK (complexity IN (1, 2, 3, 5, 8, 13)),
@@ -77,6 +78,7 @@ async function initDb(retries = 20) {
       `);
 
       await inTransaction(migrateTo84);
+      await inTransaction(syncStages);
       await createFirstAdmin();
       return;
     } catch (err) {
@@ -214,6 +216,15 @@ async function migrateTo84(client) {
     }
     await client.query('UPDATE tasks SET depends_on = $1 WHERE id = $2', [keys.filter((c) => !byCode.has(c)).join(', '), task.id]);
   }
+}
+
+// База принимает те же этапы, что и API: новый этап достаточно добавить в STAGES.
+async function syncStages(client) {
+  const allowed = STAGES.map((stage) => client.escapeLiteral(stage)).join(', ');
+  await client.query(`
+    ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_stage_check;
+    ALTER TABLE tasks ADD CONSTRAINT tasks_stage_check CHECK (stage IN (${allowed}));
+  `);
 }
 
 module.exports = { initDb };

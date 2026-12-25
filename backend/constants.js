@@ -12,7 +12,7 @@ const STATUS_LABEL = {
 const CLOSED = ['done', 'paid'];
 
 const PROJECTS = ['PM', 'SB', 'TT']; // PM — blizu, SB — SongBooks, TT — сам TaskTracker
-const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог'];
+const STAGES = ['Пилот 0.9', 'Этап 2', 'Бэклог', 'Баги и доработки 2026', 'Мобильное', 'Тест-кейсы 2026'];
 const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 const PRIORITIES = ['critical', 'high', 'normal', 'low']; // от самой важной к наименее
 const CURRENCIES = ['USDT'];
